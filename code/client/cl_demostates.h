@@ -55,7 +55,7 @@ int		DS_Find( const demoStates_t *ds, int time );		// the last at or before the 
 int		DS_Time( const demoStates_t *ds, int index );		// -1: the first's
 const int *DS_Info( const demoStates_t *ds, int index );
 int		DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 );
-void	DS_Restore( demoStates_t *ds, int index, int *mem );
+int		DS_Restore( demoStates_t *ds, int index, int *mem );
 void	DS_Remove( demoStates_t *ds, int index );
 void	DS_Thin( demoStates_t *ds, int budget, int playhead, int fineMsec );
 

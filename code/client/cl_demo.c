@@ -23,7 +23,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 //
 // With df_demo_player 1 (the default) the engine takes a demo that is playing out of
 // its own clock's hands and plays it at a time of its own, counted from the real clock
-// in parts of a millisecond, for any QVM cgame. It plays at any speed, down to a
+// in parts of a millisecond, for any QVM cgame of DeFRaG and for the cgame of another
+// mod that asks for the player's calls (3: for any mod's; DP_Wanted). It plays at any speed, down to a
 // standstill and backwards, and goes to any time of the demo ("Saved states and
 // seeking"), by commands to bind or by its own keys and a bar ("The controls"). At the
 // demo's end the engine reads on as it always did; once someone has sought or paused,
@@ -114,6 +115,7 @@ static struct {
 	int			firstSequence, lastSequence;	// snapshots: the one at hand when opened, the file's last
 	int			firstTime, lastTime;
 	int			endPos;			// the file after the last message that counts
+	qboolean	more;			// another map follows there
 	int			*idxNum, *idxTime;	// the snapshots from the cgame's when opened to the last
 	int			numIdx, maxIdx;
 	demoKey_t	*keys;
@@ -136,6 +138,7 @@ static qboolean demoRestarted;
 // the player: everything of it, from the cgame's start to its end
 typedef struct {
 	int mode;				// DP_OFF and so on, 0: not decided yet
+	qboolean asked;			// the cgame asked for the player's calls
 
 	// df_demo_player 2: more is said
 	int check;
@@ -343,6 +346,7 @@ static void CL_DemoScan( void ) {
 	while ( CL_DemoReadRaw( &buf, bufData, &sequence ) ) {
 		type = CL_DemoPeek( &buf, &serverTime );
 		if ( type == svc_gamestate ) {
+			demo.more = qtrue;
 			break;
 		}
 		if ( type == svc_snapshot ) {
@@ -646,10 +650,21 @@ holds which it was.
 static int CL_DemoGameStateNow( void ) {
 	demoGameState_t	*gs;
 	byte			*p;
-	int				bytes;
+	int				bytes, i;
 
 	if ( demo.gameState >= 0 ) {
 		return demo.gameState;
+	}
+	// one that is kept already (after a state was put back, the same strings come again)
+	bytes = sizeof( int ) + sizeof( cl.gameState.stringOffsets ) + cl.gameState.dataCount;
+	for ( i = demo.numGameStates - 1; i >= 0; i-- ) {
+		gs = &demo.gameStates[i];
+		p = gs->data + sizeof( int );
+		if ( gs->bytes == bytes && !memcmp( p, cl.gameState.stringOffsets, sizeof( cl.gameState.stringOffsets ) )
+			&& !memcmp( p + sizeof( cl.gameState.stringOffsets ), cl.gameState.stringData, cl.gameState.dataCount ) ) {
+			demo.gameState = i;
+			return i;
+		}
 	}
 	if ( demo.numGameStates == demo.maxGameStates ) {
 		demo.maxGameStates = demo.maxGameStates ? demo.maxGameStates * 2 : 16;
@@ -787,8 +802,14 @@ void CL_DemoClose( qboolean finish ) {
 	int i, endPos;
 
 	demoRestarted = qfalse;
+	// (also when an error ended a frame of catching up: the cgame's shutdown is heard)
+	dp.mute = DEMO_MUTE_NONE;
+	dp.catchUp = 0;
 	if ( !demo.open ) {
 		return;
+	}
+	if ( dp.mode == DP_PLAY ) {
+		dp.mode = DP_OFF;	// (DP_Release says otherwise)
 	}
 	if ( finish && clc.demofile != FS_INVALID_HANDLE ) {
 		// its last snapshots are at hand then, for a cgame that has not had them yet
@@ -907,7 +928,9 @@ static int CL_DemoRestoreState( int time, int from, int *at ) {
 	if ( time >= from && DS_Time( ds, state ) <= from ) {
 		return 0;
 	}
-	DS_Restore( ds, state, (int *)cgvm->dataBase );
+	if ( !DS_Restore( ds, state, (int *)cgvm->dataBase ) ) {
+		return -1;
+	}
 	info = DS_Info( ds, state );
 	CL_DemoUseGameState( info[0] );
 	clc.lastExecutedServerCommand = info[1];
@@ -1159,15 +1182,38 @@ static const char *DP_EngineOpen( void ) {
 }
 
 
+// The player is for this demo, as far as the cvars say. df_demo_player 1 (the default)
+// is for DeFRaG and for a cgame that asked for the player's calls: another mod's demos
+// play as they always did, and its keys are its own, unless someone sets 2 or 3.
+static qboolean DP_Wanted( void ) {
+	if ( !clc.demoplaying || df_demo_player->integer <= 0 || com_timedemo->integer ) {
+		return qfalse;
+	}
+	return df_demo_player->integer > 1 || dp.asked || !Q_stricmp( FS_GetCurrentGameDir(), "defrag" );
+}
+
+
+// the player has not taken this demo yet, and may: the engine's clock waits for it
+// (CL_SetCGameTime)
+qboolean CL_DemoWaiting( void ) {
+	return dp.mode == 0 && DP_Wanted();
+}
+
+
+// the cgame asked for one of the player's calls (CL_GetValue)
+void CL_DemoAsked( void ) {
+	dp.asked = qtrue;
+}
+
+
 static void DP_Start( void ) {
 	const char *why;
 
 	dp.mode = DP_OFF;
-	if ( !clc.demoplaying || df_demo_player->integer <= 0 ) {	// -1: off, but CL_DemoSeen counts
-		return;
-	}
-	if ( com_timedemo->integer ) {
+	if ( clc.demoplaying && df_demo_player->integer > 0 && com_timedemo->integer ) {
 		Com_Printf( "demo player: off while timedemo is on\n" );
+	}
+	if ( !DP_Wanted() ) {	// (-1: off, but CL_DemoSeen counts)
 		return;
 	}
 	if ( cls.state != CA_ACTIVE || dp.cgFrames < 1 ) {
@@ -1231,13 +1277,13 @@ void CL_DemoCGameShutdown( void ) {
 	if ( !demo.open ) {
 		return;
 	}
-	again = clc.demoplaying && clc.demofile != FS_INVALID_HANDLE;
+	// (without states of the cgame the player went ahead alone, and the engine's game
+	// state is of where the demo is: it goes on from there)
+	again = clc.demoplaying && clc.demofile != FS_INVALID_HANDLE && demo.haveStates;
 	if ( again ) {
 		CL_DemoRestoreKey( &demo.keys[0] );
-		if ( demo.haveStates ) {
-			CL_DemoUseGameState( demo.states.baseInfo[0] );
-			clc.lastExecutedServerCommand = demo.states.baseInfo[1];
-		}
+		CL_DemoUseGameState( demo.states.baseInfo[0] );
+		clc.lastExecutedServerCommand = demo.states.baseInfo[1];
 	}
 	CL_DemoClose( qfalse );
 	demoRestarted = again;
@@ -1631,6 +1677,7 @@ static void DP_Controls( qboolean on ) {
 	}
 	dp.controls = on;
 	dp.dragging = qfalse;
+	Com_Memset( dp.keyDown, 0, sizeof( dp.keyDown ) );
 	if ( on ) {
 		DP_ShowBar();
 	}
@@ -2346,7 +2393,8 @@ static void DP_RunFrame( void ) {
 		// to go back from here
 		dp.ms = dp.lastTime > dp.firstTime ? dp.lastTime - 1 : dp.lastTime;
 		dp.frac = 0;
-		if ( dp.speed > 0 && !dp.interactive ) {
+		// (unless another map follows, which there is no other way to)
+		if ( dp.speed > 0 && ( !dp.interactive || demo.more ) ) {
 			DP_Release();
 		}
 	}
@@ -2421,6 +2469,7 @@ int CL_DemoCgState( int version, int *out, int count ) {
 
 void CL_DemoInit( void ) {
 	df_demo_player = Cvar_Get( "df_demo_player", "1", CVAR_ARCHIVE );
+	Cvar_SetDescription( df_demo_player, "The demo player (pause, seek, speed, backwards, a bar):\n 0 - off\n 1 - in DeFRaG, and in a mod that asks for it\n 2 - in any mod, and it says what it does\n 3 - in any mod" );
 	df_demo_bar_y = Cvar_Get( "df_demo_bar_y", "412", CVAR_ARCHIVE );
 	df_demo_scrub_ms = Cvar_Get( "df_demo_scrub_ms", "8", CVAR_ARCHIVE );
 	Cvar_SetDescription( df_demo_scrub_ms, "Milliseconds of the demo that one count of the mouse moves it while scrubbing (+df_demo_scrub); under 0 the other way." );

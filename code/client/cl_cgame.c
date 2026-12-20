@@ -467,11 +467,13 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 
 	// the engine's demo player (cl_demo.c)
 	if ( !Q_stricmp( key, "trap_Demo_State_ODFE" ) ) {
+		CL_DemoAsked();
 		Com_sprintf( value, valueSize, "%i", CG_DEMO_STATE );
 		return qtrue;
 	}
 
 	if ( !Q_stricmp( key, "trap_Demo_AddMarkRule_ODFE" ) ) {
+		CL_DemoAsked();
 		Com_sprintf( value, valueSize, "%i", CG_DEMO_ADDMARKRULE );
 		return qtrue;
 	}
@@ -513,6 +515,7 @@ static qboolean CL_DemoMuted( intptr_t *args, int mute, intptr_t *ret ) {
 		}
 		*ret = -1;
 		return qtrue;
+	case CG_FS_WRITE:		// (to a file opened before: its lines are not written again)
 	case CG_PRINT:
 	case CG_SENDCONSOLECOMMAND:
 	case CG_SENDCLIENTCOMMAND:
@@ -540,6 +543,7 @@ static qboolean CL_DemoMuted( intptr_t *args, int mute, intptr_t *ret ) {
 	case CG_R_SETCOLOR:
 	case CG_R_DRAWSTRETCHPIC:
 	case CG_CIN_DRAWCINEMATIC:
+	case CG_KEY_SETCATCHER:	// (the keys are as they are now, not as they were then)
 		return mute == DEMO_MUTE_CATCHUP;
 	default:
 		return qfalse;
@@ -1281,6 +1285,12 @@ void CL_SetCGameTime( void ) {
 		cl.oldFrameServerTime = cl.snap.serverTime;
 		cl.newSnapshots = qfalse;
 		return;
+	}
+
+	// the demo player is about to take this demo: the clock stands until it has, or a
+	// first frame of the cgame that takes long would be so much of the demo not shown
+	if ( clc.demoplaying && CL_DemoWaiting() ) {
+		cl.serverTimeDelta = cl.oldServerTime - cls.realtime + CL_TimeNudge();
 	}
 
 	// if we have gotten to this point, cl.snap is guaranteed to be valid

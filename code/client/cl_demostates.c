@@ -249,10 +249,11 @@ int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) 
 =================
 DS_Restore
 
-The memory as that state (-1: the first) had it
+The memory as that state (-1: the first) had it; 0, and the memory as it was, if that
+cannot be done
 =================
 */
-void DS_Restore( demoStates_t *ds, int index, int *mem ) {
+int DS_Restore( demoStates_t *ds, int index, int *mem ) {
 	int depth, i, from;
 
 	// the chain, from that state back to the first
@@ -263,7 +264,7 @@ void DS_Restore( demoStates_t *ds, int index, int *mem ) {
 
 			more = realloc( ds->chain, ( ds->maxChain ? ds->maxChain * 2 : 64 ) * sizeof( int ) );
 			if ( !more ) {
-				break;		// (cannot be: a chain is short)
+				return 0;	// (cannot be: a chain is short)
 			}
 			ds->chain = more;
 			ds->maxChain = ds->maxChain ? ds->maxChain * 2 : 64;
@@ -296,6 +297,7 @@ void DS_Restore( demoStates_t *ds, int index, int *mem ) {
 	ds->cacheTime = index < 0 ? DS_BASE : ds->states[index].time;
 	ds->cacheValid = 1;
 	memcpy( mem, ds->cache, ds->words * 4 );
+	return 1;
 }
 
 

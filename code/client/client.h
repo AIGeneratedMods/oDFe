@@ -456,6 +456,8 @@ void CL_ReadDemoMessage( void );
 void CL_DemoInit( void );
 void CL_DemoShutdown( void );
 qboolean CL_DemoDriven( void );
+qboolean CL_DemoWaiting( void );
+void CL_DemoAsked( void );
 void CL_DemoClose( qboolean finish );
 void CL_DemoCGameInit( void );
 void CL_DemoCGameShutdown( void );

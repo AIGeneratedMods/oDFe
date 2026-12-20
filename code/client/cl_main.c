@@ -580,7 +580,7 @@ static void CL_Record_f( void ) {
 
 	// (the engine does not read that demo's messages one after the other: cl_demo.c)
 	if ( CL_DemoDriven() ) {
-		Com_Printf( "The demo player has this demo: it cannot be recorded from.\n" );
+		Com_Printf( "The demo player has this demo. To record from it, set df_demo_player 0 and play it again.\n" );
 		return;
 	}
 
