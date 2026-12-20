@@ -410,7 +410,7 @@ void CL_ShutdownCGame( void ) {
 	VM_Call( cgvm, 0, CG_SHUTDOWN );
 	VM_Free( cgvm );
 	cgvm = NULL;
-	CL_DemoClose( qfalse );
+	CL_DemoCGameShutdown();
 	FS_VM_CloseFiles( H_CGAME );
 }
 
@@ -492,8 +492,18 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 		return qtrue;
 	}
 
-	if ( !Q_stricmp( key, "trap_Key_GetBindingBuf_ODFE" ) ) {
-		Com_sprintf( value, valueSize, "%i", CG_KEY_GETBINDINGBUF_EXT );
+	if ( !Q_stricmp( key, "trap_Demo_SaveState_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_SAVESTATE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_RestoreState_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_RESTORESTATE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_StopSounds_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_STOPSOUNDS );
 		return qtrue;
 	}
 
@@ -869,12 +879,16 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 	case CG_DEMO_GETSERVERCOMMAND:
 		return CL_GetServerCommand( args[1], qtrue );
 
-	case CG_KEY_GETBINDINGBUF_EXT: {
-		const char *binding = Key_GetBinding( args[1] );
-		VM_CHECKBOUNDS( cgvm, args[2], args[3] );
-		Q_strncpyz( VMA(2), binding ? binding : "", args[3] );
+	case CG_DEMO_SAVESTATE:
+		return CL_DemoSaveState( args[1], args[2], args[3] );
+
+	case CG_DEMO_RESTORESTATE:
+		return CL_DemoRestoreState( args[1], args[2], args[3], args[4] );
+
+	case CG_DEMO_STOPSOUNDS:
+		// what was begun before a jump in the demo is not heard after it
+		S_ClearSoundBuffer();
 		return 0;
-	}
 
 	case CG_TRAP_GETVALUE:
 		VM_CHECKBOUNDS( cgvm, args[1], args[2] );

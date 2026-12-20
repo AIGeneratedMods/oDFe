@@ -656,9 +656,13 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		if ( uivm ) {
 			VM_Call( uivm, 2, UI_KEY_EVENT, key, qtrue );
 		}
+	} else if ( ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) && CL_DemoDriven() ) {
+		// (a message begun by a bind the demo's cgame let through, below)
+		Message_Key( key );
 	} else if ( Key_GetCatcher( ) & KEYCATCH_CGAME ) {
-		if ( cgvm ) {
-			VM_Call( cgvm, 2, CG_KEY_EVENT, key, qtrue );
+		// a cgame that has a demo (cl_demo.c) may leave a key to its bind: not 0 says so
+		if ( cgvm && VM_Call( cgvm, 2, CG_KEY_EVENT, key, qtrue ) && CL_DemoDriven() ) {
+			Key_ParseBinding( key, qtrue, time );
 		}
 	} else if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) {
 		Message_Key( key );

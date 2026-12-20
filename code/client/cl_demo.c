@@ -28,11 +28,20 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // on the ones before them, so the state of the parser is kept every two seconds of
 // the demo (a key), and a snapshot that is not at hand is read towards from the key
 // before it. A cgame that does not ask gets the demo as it always did.
+//
+// To go back in a demo a cgame has to be what it was then, and everything a cgame is
+// lies in its memory, which is the engine's to copy: a state is that memory at a time
+// of the demo (CL_DemoSaveState), the first one whole and the later ones as the words
+// that differ from it. The cgame has one put back (CL_DemoRestoreState) and runs
+// through the snapshots from there to the time it wants.
 
 #include "client.h"
+#include "../qcommon/vm_local.h"
 
 #define DEMO_KEY_MSEC		2000				// of the demo, between two keys, to begin with
 #define DEMO_KEY_BYTES		( 64 * 1024 * 1024 )	// all keys together, at most
+#define DEMO_STATE_MSEC		2000				// the same of the cgame's states
+#define DEMO_STATE_BYTES	( 128 * 1024 * 1024 )
 
 typedef struct {
 	int		sequence;		// the last message read
@@ -41,6 +50,12 @@ typedef struct {
 	int		words;
 	int		*data;			// packed: runs of zero words left out
 } demoKey_t;
+
+typedef struct {
+	int		time;
+	int		words;
+	int		*data;			// the first word of a run, how many, those words; and again
+} demoState_t;
 
 typedef struct {
 	int		serverMessageSequence;
@@ -64,7 +79,19 @@ static struct {
 	int			keyMsec;
 	byte		*work;			// a key, not packed
 	int			workSize;
+	qboolean	restarted;		// the cgame that had this demo before was shut down in it
+
+	int			*base;			// the cgame's memory at baseTime
+	int			baseWords;
+	int			baseTime;
+	int			keepFirst, keepEnd;	// the words of it the cgame keeps for itself
+	demoState_t	*states;
+	int			numStates, maxStates;
+	int			stateBytes;
+	int			stateMsec;
 } demo;
+
+static qboolean demoRestarted;
 
 
 qboolean CL_DemoDriven( void ) {
@@ -456,6 +483,8 @@ qboolean CL_DemoOpen( void ) {
 		demo.work = NULL;
 		return qfalse;
 	}
+	demo.restarted = demoRestarted;
+	demoRestarted = qfalse;
 	demo.open = qtrue;
 	return qtrue;
 }
@@ -472,14 +501,24 @@ ends it at the next frame.
 void CL_DemoClose( qboolean finish ) {
 	int i;
 
+	demoRestarted = qfalse;
 	if ( !demo.open ) {
 		return;
+	}
+	if ( finish && clc.demofile != FS_INVALID_HANDLE ) {
+		// its last snapshots are at hand then, for a cgame that has not had them yet
+		CL_DemoSeek( demo.lastSequence );
 	}
 	for ( i = 0; i < demo.numKeys; i++ ) {
 		free( demo.keys[i].data );
 	}
 	free( demo.keys );
 	free( demo.work );
+	for ( i = 0; i < demo.numStates; i++ ) {
+		free( demo.states[i].data );
+	}
+	free( demo.states );
+	free( demo.base );
 	Com_Memset( &demo, 0, sizeof( demo ) );
 
 	if ( clc.demofile != FS_INVALID_HANDLE ) {
@@ -496,15 +535,225 @@ void CL_DemoClose( qboolean finish ) {
 
 /*
 =================
+CL_DemoCGameShutdown
+
+The cgame goes while it has the demo (vid_restart, snd_restart, or the demo's end):
+the demo is put back to where that cgame took it, so that the next one begins as
+that one did, and is told so (CL_DemoInfo).
+=================
+*/
+void CL_DemoCGameShutdown( void ) {
+	qboolean again;
+
+	if ( !demo.open ) {
+		return;
+	}
+	again = clc.demoplaying && clc.demofile != FS_INVALID_HANDLE;
+	if ( again ) {
+		CL_DemoRestoreKey( &demo.keys[0] );
+	}
+	CL_DemoClose( qfalse );
+	demoRestarted = again;
+}
+
+
+/*
+=================
+States of the cgame
+=================
+*/
+static qboolean CL_DemoStateRange( int keep, int keepBytes, int *words, int *keepFirst, int *keepEnd ) {
+	unsigned int end;
+
+	// (a cgame that is not a QVM has its memory where the engine does not know)
+	if ( !demo.open || !cgvm || cgvm->dllHandle || !cgvm->dataBase ) {
+		return qfalse;
+	}
+	end = cgvm->exactDataLength;
+	if ( end > (unsigned int)cgvm->stackBottom ) {
+		end = cgvm->stackBottom;	// what is being run now is not part of it
+	}
+	if ( keep < 0 || keepBytes < 0 || (unsigned int)keep > end || (unsigned int)keepBytes > end - keep ) {
+		return qfalse;
+	}
+	*words = end / 4;
+	*keepFirst = keep / 4;
+	*keepEnd = ( keep + keepBytes + 3 ) / 4;
+	return qtrue;
+}
+
+
+// the words that are not the base's: counted (out is NULL), or written
+static int CL_DemoStateDiff( const int *mem, int *out ) {
+	int i, n, *run;
+
+	n = 0;
+	run = NULL;
+	for ( i = 0; i < demo.baseWords; i++ ) {
+		if ( i == demo.keepFirst ) {
+			i = demo.keepEnd;
+			run = NULL;
+			if ( i >= demo.baseWords ) {
+				break;
+			}
+		}
+		if ( mem[i] == demo.base[i] ) {
+			run = NULL;
+			continue;
+		}
+		if ( !run ) {
+			if ( out ) {
+				out[n] = i;
+				out[n + 1] = 0;
+			}
+			run = out ? out + n : (int *)demo.base;
+			n += 2;
+		}
+		if ( out ) {
+			out[n] = mem[i];
+			run[1]++;
+		}
+		n++;
+	}
+	return n;
+}
+
+
+// every other state goes, and they are saved half as often from now on
+static void CL_DemoThinStates( void ) {
+	int i, k;
+
+	for ( i = 0, k = 0; i < demo.numStates; i++ ) {
+		if ( i & 1 ) {
+			demo.stateBytes -= demo.states[i].words * 4;
+			free( demo.states[i].data );
+		} else {
+			demo.states[k++] = demo.states[i];
+		}
+	}
+	demo.numStates = k;
+	demo.stateMsec *= 2;
+}
+
+
+/*
+=================
+CL_DemoSaveState
+
+The cgame's memory as it is, for that time of the demo, if one is due. keep is what
+of it the cgame keeps for itself across a restore: the same every time. The first
+call sets the earliest time that can be gone back to.
+=================
+*/
+qboolean CL_DemoSaveState( int time, int keep, int keepBytes ) {
+	const int	*mem;
+	demoState_t	*state;
+	int			words, keepFirst, keepEnd;
+
+	if ( !CL_DemoStateRange( keep, keepBytes, &words, &keepFirst, &keepEnd ) ) {
+		return qfalse;
+	}
+	mem = (const int *)cgvm->dataBase;
+	if ( !demo.base ) {
+		demo.base = malloc( words * 4 );
+		if ( !demo.base ) {
+			return qfalse;
+		}
+		Com_Memcpy( demo.base, mem, words * 4 );
+		demo.baseWords = words;
+		demo.baseTime = time;
+		demo.keepFirst = keepFirst;
+		demo.keepEnd = keepEnd;
+		demo.stateMsec = DEMO_STATE_MSEC;
+		return qtrue;
+	}
+	if ( words != demo.baseWords || keepFirst != demo.keepFirst || keepEnd != demo.keepEnd ) {
+		return qfalse;
+	}
+	if ( time - ( demo.numStates ? demo.states[ demo.numStates - 1 ].time : demo.baseTime ) < demo.stateMsec ) {
+		return qfalse;
+	}
+	words = CL_DemoStateDiff( mem, NULL );
+	if ( demo.numStates > 1 && demo.stateBytes + words * 4 > DEMO_STATE_BYTES ) {
+		CL_DemoThinStates();
+		if ( time - demo.states[ demo.numStates - 1 ].time < demo.stateMsec ) {
+			return qfalse;
+		}
+	}
+	if ( demo.numStates == demo.maxStates ) {
+		demo.maxStates = demo.maxStates ? demo.maxStates * 2 : 64;
+		demo.states = realloc( demo.states, demo.maxStates * sizeof( demo.states[0] ) );
+		if ( !demo.states ) {
+			Com_Error( ERR_FATAL, "CL_DemoSaveState: out of memory" );
+		}
+	}
+	state = &demo.states[ demo.numStates ];
+	state->data = malloc( words * 4 + 4 );
+	if ( !state->data ) {
+		return qfalse;
+	}
+	CL_DemoStateDiff( mem, state->data );
+	state->words = words;
+	state->time = time;
+	demo.stateBytes += words * 4;
+	demo.numStates++;
+	return qtrue;
+}
+
+
+/*
+=================
+CL_DemoRestoreState
+
+The cgame's memory as it was last saved at or before that time, but for what it
+keeps, unless from where it is now (from) it is as near: 0 then, else 1 for the
+first state and 2 and up for the later ones.
+=================
+*/
+int CL_DemoRestoreState( int time, int from, int keep, int keepBytes ) {
+	const int	*p, *end;
+	int			*mem;
+	int			words, keepFirst, keepEnd, i, state;
+
+	if ( !demo.base || !CL_DemoStateRange( keep, keepBytes, &words, &keepFirst, &keepEnd )
+		|| words != demo.baseWords || keepFirst != demo.keepFirst || keepEnd != demo.keepEnd ) {
+		return 0;
+	}
+	state = -1;
+	for ( i = 0; i < demo.numStates && demo.states[i].time <= time; i++ ) {
+		state = i;
+	}
+	if ( time >= from && ( state < 0 ? demo.baseTime : demo.states[state].time ) <= from ) {
+		return 0;
+	}
+	mem = (int *)cgvm->dataBase;
+	Com_Memcpy( mem, demo.base, keepFirst * 4 );
+	if ( keepEnd < words ) {
+		Com_Memcpy( mem + keepEnd, demo.base + keepEnd, ( words - keepEnd ) * 4 );
+	}
+	if ( state >= 0 ) {
+		p = demo.states[state].data;
+		for ( end = p + demo.states[state].words; p < end; p += 2 + p[1] ) {
+			Com_Memcpy( mem + p[0], p + 2, p[1] * 4 );
+		}
+	}
+	return state + 2;
+}
+
+
+/*
+=================
 CL_DemoInfo
 
 0: the first snapshot's number, 1: the last one's, 2: the first one's time, 3: the
 last one's, 4: a video is being recorded, 5: the frame's milliseconds as the engine
-counts them (the video's, then), 6: keys, 7: their bytes
+counts them (the video's, then), 6: keys, 7: their bytes, 8: the cgame that had this
+demo before was shut down in it (CL_DemoCGameShutdown), 9: states of the cgame,
+10: their bytes, 11: milliseconds of the demo between two of them
 =================
 */
 void CL_DemoInfo( int *info, int count ) {
-	int values[8], i;
+	int values[12], i;
 
 	Com_Memset( values, 0, sizeof( values ) );
 	if ( demo.open ) {
@@ -514,6 +763,10 @@ void CL_DemoInfo( int *info, int count ) {
 		values[3] = demo.lastTime;
 		values[6] = demo.numKeys;
 		values[7] = demo.keyBytes;
+		values[8] = demo.restarted;
+		values[9] = demo.numStates;
+		values[10] = demo.stateBytes;
+		values[11] = demo.stateMsec;
 	}
 	values[4] = CL_VideoRecording();
 	values[5] = cls.frametime;
