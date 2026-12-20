@@ -184,39 +184,35 @@ typedef enum {
 	CG_IS_RECORDING_DEMO,
 	CG_CVAR_SETDESCRIPTION,
 	CG_KEY_CAPSLOCK_ON,
-	CG_DEMO_OPEN,
-	CG_DEMO_CLOSE,
-	CG_DEMO_INFO,
-	CG_DEMO_GETSNAPSHOT,
-	CG_DEMO_GETSERVERCOMMAND,
-	CG_DEMO_SAVESTATE,
-	CG_DEMO_RESTORESTATE,
-	CG_DEMO_STOPSOUNDS,
 	CG_TRAP_GETVALUE = COM_TRAP_GETVALUE,
+
+	// the demo player's (cl_demo.c), at numbers of their own so that calls added above
+	// do not move them (a cgame finds them by name: CL_GetValue)
+	CG_DEMO_STATE = 800,
+	CG_DEMO_ADDMARKRULE,
 
 } cgameImport_t;
 
-// CG_DEMO_OPEN is given the version the cgame was written for, and refused for another
-#define DEMO_API_VERSION		1
+// the demo player's calls (cl_demo.c) are given the version the cgame was written for,
+// and refuse another
+#define DEMO_API_VERSION		2
 
-// what CG_DEMO_INFO fills, in this order
-#define DEMO_INFO_FIRST_SNAPSHOT	0	// the number of the snapshot at hand when the demo was opened
-#define DEMO_INFO_LAST_SNAPSHOT		1
-#define DEMO_INFO_FIRST_TIME		2	// their server times
-#define DEMO_INFO_LAST_TIME			3
-#define DEMO_INFO_VIDEO				4	// a video is being recorded
-#define DEMO_INFO_FRAME_MSEC		5	// the frame's milliseconds as the engine counts them (the video's, then)
-#define DEMO_INFO_KEYS				6	// states of the parser kept
-#define DEMO_INFO_KEY_BYTES			7
-#define DEMO_INFO_RESTARTED			8	// the cgame that had this demo before was shut down in it
-#define DEMO_INFO_STATES			9	// states of the cgame kept
-#define DEMO_INFO_STATE_BYTES		10
-#define DEMO_INFO_STATE_MSEC		11	// of the demo, between two of them
-#define DEMO_INFO_COUNT				12
+// what CG_DEMO_STATE fills, in this order: what the player does in the frame being run
+// (all 0 when it does not have the demo)
+#define DEMO_STATE_ACTIVE			0	// the player has the demo
+#define DEMO_STATE_TIME				1	// the frame's time
+#define DEMO_STATE_FRACTION			2	// float bits: the part of a millisecond past it
+#define DEMO_STATE_SPEED			3	// float bits: under 0 backwards, 0 paused
+#define DEMO_STATE_CATCHUP			4	// 1: a frame of catching up to a time, neither heard nor seen; 2: the first after a state was put back
+#define DEMO_STATE_JUMPED			5	// the frame drawn is the first after a seek
+#define DEMO_STATE_COUNT			6
 
-// CG_DEMO_SAVESTATE and CG_DEMO_RESTORESTATE give this if the engine cannot keep
-// states of this cgame (it is not a QVM, or there is no memory for them)
-#define DEMO_STATE_CANNOT			-1
+// CG_DEMO_ADDMARKRULE ( version, stat, mask, kind ): a mark on the bar where those bits of
+// ps.stats[stat] change from a snapshot to the next of the same life; the first rule
+// that matches gives the kind
+#define DEMO_MARK_START				0
+#define DEMO_MARK_CHECKPOINT		1
+#define DEMO_MARK_STOP				2
 
 
 /*

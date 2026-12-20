@@ -580,7 +580,7 @@ static void CL_Record_f( void ) {
 
 	// (the engine does not read that demo's messages one after the other: cl_demo.c)
 	if ( CL_DemoDriven() ) {
-		Com_Printf( "The cgame has this demo: it cannot be recorded from.\n" );
+		Com_Printf( "The demo player has this demo: it cannot be recorded from.\n" );
 		return;
 	}
 
@@ -4105,6 +4105,7 @@ void CL_Init( void ) {
 	Cmd_AddCommand ("record", CL_Record_f);
 	Cmd_SetCommandCompletionFunc( "record", CL_CompleteRecordName );
 	Cmd_AddCommand ("demo", CL_PlayDemo_f);
+	CL_DemoInit();		// the demo player's commands and cvars (cl_demo.c)
 	Cmd_SetCommandCompletionFunc( "demo", CL_CompleteDemoName );
 	Cmd_AddCommand ("cinematic", CL_PlayCinematic_f);
 	Cmd_AddCommand ("stoprecord", CL_StopRecord_f);
@@ -4188,6 +4189,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("disconnect");
 	Cmd_RemoveCommand ("record");
 	Cmd_RemoveCommand ("demo");
+	CL_DemoShutdown();
 	Cmd_RemoveCommand ("cinematic");
 	Cmd_RemoveCommand ("stoprecord");
 	Cmd_RemoveCommand ("connect");

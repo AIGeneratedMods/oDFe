@@ -277,6 +277,7 @@
     <ClCompile Include="..\..\client\cl_avi.c" />
     <ClCompile Include="..\..\client\cl_cgame.c" />
     <ClCompile Include="..\..\client\cl_demo.c" />
+    <ClCompile Include="..\..\client\cl_demostates.c" />
     <ClCompile Include="..\..\client\cl_cin.c" />
     <ClCompile Include="..\..\client\cl_console.c" />
     <ClCompile Include="..\..\client\cl_curl.c" />
@@ -374,6 +375,7 @@
     <ClInclude Include="..\..\cgame\cg_public.h" />
     <ClInclude Include="..\..\client\client.h" />
     <ClInclude Include="..\..\client\cl_curl.h" />
+    <ClInclude Include="..\..\client\cl_demostates.h" />
     <ClInclude Include="..\..\client\keycodes.h" />
     <ClInclude Include="..\..\client\keys.h" />
     <ClInclude Include="..\..\client\snd_local.h" />

@@ -979,8 +979,7 @@ static void Con_DrawNotify( void )
 			continue;
 		text = con.text + (i % con.totallines)*con.linewidth;
 
-		// (a cgame that has a demo, cl_demo.c, has the keys all the time)
-		if (cl.snap.ps.pm_type != PM_INTERMISSION && Key_GetCatcher( ) & (KEYCATCH_UI | (CL_DemoDriven() ? 0 : KEYCATCH_CGAME)) ) {
+		if (cl.snap.ps.pm_type != PM_INTERMISSION && Key_GetCatcher( ) & (KEYCATCH_UI | KEYCATCH_CGAME) ) {
 			continue;
 		}
 
@@ -1001,7 +1000,7 @@ static void Con_DrawNotify( void )
 
 	re.SetColor( NULL );
 
-	if ( Key_GetCatcher() & (KEYCATCH_UI | (CL_DemoDriven() ? 0 : KEYCATCH_CGAME)) ) {
+	if ( Key_GetCatcher() & (KEYCATCH_UI | KEYCATCH_CGAME) ) {
 		return;
 	}
 
