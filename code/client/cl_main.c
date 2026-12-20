@@ -1218,6 +1218,7 @@ qboolean CL_Disconnect( qboolean showMainMenu ) {
 	}
 
 	// Stop demo playback
+	CL_DemoClose( qfalse );
 	if ( clc.demofile != FS_INVALID_HANDLE ) {
 		FS_FCloseFile( clc.demofile );
 		clc.demofile = FS_INVALID_HANDLE;

@@ -1,0 +1,559 @@
+/*
+===========================================================================
+Copyright (C) 1999-2005 Id Software, Inc.
+
+This file is part of Quake III Arena source code.
+
+Quake III Arena source code is free software; you can redistribute it
+and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation; either version 2 of the License,
+or (at your option) any later version.
+
+Quake III Arena source code is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Quake III Arena source code; if not, write to the Free Software
+Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+===========================================================================
+*/
+// cl_demo.c -- a demo read at the cgame's word, in any order
+//
+// A cgame that asks for it (the trap_Demo_* extensions, see CL_GetValue) takes the
+// reading of the demo that is playing out of the engine's hands: the engine no longer
+// reads by its clock and no longer ends the demo, and gives the cgame any snapshot of
+// the file by its number, and the server commands around it. A demo's messages build
+// on the ones before them, so the state of the parser is kept every two seconds of
+// the demo (a key), and a snapshot that is not at hand is read towards from the key
+// before it. A cgame that does not ask gets the demo as it always did.
+
+#include "client.h"
+
+#define DEMO_KEY_MSEC		2000				// of the demo, between two keys, to begin with
+#define DEMO_KEY_BYTES		( 64 * 1024 * 1024 )	// all keys together, at most
+
+typedef struct {
+	int		sequence;		// the last message read
+	int		serverTime;
+	int		filePos;		// where the next one is
+	int		words;
+	int		*data;			// packed: runs of zero words left out
+} demoKey_t;
+
+typedef struct {
+	int		serverMessageSequence;
+	int		serverCommandSequence;
+	int		lastExecutedServerCommand;
+	int		demoCommandSequence;
+	int		parseEntitiesNum;
+	int		newSnapshots;
+	int		firstEntity;
+	int		numEntities;
+} demoKeyHead_t;
+
+static struct {
+	qboolean	open;
+	int			firstSequence, lastSequence;	// snapshots: the one at hand when opened, the file's last
+	int			firstTime, lastTime;
+	int			endPos;			// the file after the last message that counts
+	demoKey_t	*keys;
+	int			numKeys, maxKeys;
+	int			keyBytes;
+	int			keyMsec;
+	byte		*work;			// a key, not packed
+	int			workSize;
+} demo;
+
+
+qboolean CL_DemoDriven( void ) {
+	return demo.open;
+}
+
+
+/*
+=================
+CL_DemoReadRaw
+
+The next message of the file as it is, qfalse at the file's end
+=================
+*/
+static qboolean CL_DemoReadRaw( msg_t *buf, byte *data, int *sequence ) {
+	int s, len;
+
+	if ( FS_Read( &s, 4, clc.demofile ) != 4 ) {
+		return qfalse;
+	}
+	if ( FS_Read( &len, 4, clc.demofile ) != 4 ) {
+		return qfalse;
+	}
+	len = LittleLong( len );
+	if ( len < 0 || len > MAX_MSGLEN ) {
+		return qfalse;
+	}
+	MSG_Init( buf, data, MAX_MSGLEN );
+	buf->cursize = len;
+	if ( FS_Read( buf->data, len, clc.demofile ) != len ) {
+		return qfalse;
+	}
+	buf->readcount = 0;
+	*sequence = LittleLong( s );
+	return qtrue;
+}
+
+
+/*
+=================
+CL_DemoPeek
+
+What a message is, without parsing it: svc_snapshot (and its time), svc_gamestate,
+or svc_EOF for one of neither
+=================
+*/
+static int CL_DemoPeek( msg_t *buf, int *serverTime ) {
+	int cmd;
+
+	MSG_Bitstream( buf );
+	MSG_ReadLong( buf );	// the reliable acknowledge
+	for ( ;; ) {
+		if ( buf->readcount > buf->cursize ) {
+			return svc_EOF;
+		}
+		cmd = MSG_ReadByte( buf );
+		if ( cmd == svc_nop ) {
+			continue;
+		}
+		if ( cmd == svc_serverCommand ) {
+			MSG_ReadLong( buf );
+			MSG_ReadString( buf );
+			continue;
+		}
+		if ( cmd == svc_snapshot ) {
+			*serverTime = MSG_ReadLong( buf );
+			return svc_snapshot;
+		}
+		return cmd == svc_gamestate ? svc_gamestate : svc_EOF;
+	}
+}
+
+
+/*
+=================
+CL_DemoScan
+
+From where the file is to its end, or to the next gamestate (another map: not this
+cgame's any more): the last snapshot there is
+=================
+*/
+static void CL_DemoScan( void ) {
+	msg_t	buf;
+	byte	bufData[ MAX_MSGLEN_BUF ];
+	int		start, sequence, type, serverTime;
+
+	start = FS_FTell( clc.demofile );
+	demo.endPos = start;
+	demo.lastSequence = cl.snap.messageNum;
+	demo.lastTime = cl.snap.serverTime;
+	while ( CL_DemoReadRaw( &buf, bufData, &sequence ) ) {
+		type = CL_DemoPeek( &buf, &serverTime );
+		if ( type == svc_gamestate ) {
+			break;
+		}
+		if ( type == svc_snapshot ) {
+			demo.lastSequence = sequence;
+			demo.lastTime = serverTime;
+			demo.endPos = FS_FTell( clc.demofile );
+		}
+	}
+	FS_Seek( clc.demofile, start, FS_SEEK_SET );
+}
+
+
+/*
+=================
+Keys
+=================
+*/
+static qboolean CL_DemoSnapAtHand( const clSnapshot_t *snap ) {
+	return snap->valid && cl.snap.messageNum - snap->messageNum >= 0
+		&& cl.snap.messageNum - snap->messageNum < PACKET_BACKUP;
+}
+
+
+static int CL_DemoPackKey( void ) {
+	demoKeyHead_t	*head;
+	byte			*p;
+	int				i, first, len;
+
+	head = (demoKeyHead_t *)demo.work;
+	head->serverMessageSequence = clc.serverMessageSequence;
+	head->serverCommandSequence = clc.serverCommandSequence;
+	head->lastExecutedServerCommand = clc.lastExecutedServerCommand;
+	head->demoCommandSequence = clc.demoCommandSequence;
+	head->parseEntitiesNum = cl.parseEntitiesNum;
+	head->newSnapshots = cl.newSnapshots;
+
+	// the entities of the snapshots that can still be asked for or built on
+	first = cl.parseEntitiesNum;
+	for ( i = 0; i < PACKET_BACKUP; i++ ) {
+		if ( CL_DemoSnapAtHand( &cl.snapshots[i] ) && cl.snapshots[i].parseEntitiesNum - first < 0 ) {
+			first = cl.snapshots[i].parseEntitiesNum;
+		}
+	}
+	if ( cl.parseEntitiesNum - first > MAX_PARSE_ENTITIES ) {
+		first = cl.parseEntitiesNum - MAX_PARSE_ENTITIES;
+	}
+	head->firstEntity = first;
+	head->numEntities = cl.parseEntitiesNum - first;
+
+	p = (byte *)( head + 1 );
+	Com_Memcpy( p, &cl.snap, sizeof( cl.snap ) );
+	p += sizeof( cl.snap );
+	Com_Memcpy( p, cl.snapshots, sizeof( cl.snapshots ) );
+	p += sizeof( cl.snapshots );
+	for ( i = 0; i < head->numEntities; i++ ) {
+		Com_Memcpy( p, &cl.parseEntities[ ( first + i ) & ( MAX_PARSE_ENTITIES - 1 ) ], sizeof( entityState_t ) );
+		p += sizeof( entityState_t );
+	}
+	for ( i = 0; i < MAX_RELIABLE_COMMANDS; i++ ) {
+		*p++ = clc.serverCommandsIgnore[i] ? 1 : 0;
+		len = (int)strlen( clc.serverCommands[i] ) + 1;
+		Com_Memcpy( p, clc.serverCommands[i], len );
+		p += len;
+	}
+	while ( ( p - demo.work ) & 3 ) {
+		*p++ = 0;
+	}
+	return (int)( p - demo.work ) / 4;
+}
+
+
+static void CL_DemoUnpackKey( void ) {
+	const demoKeyHead_t	*head;
+	const byte			*p;
+	int					i, len;
+
+	head = (const demoKeyHead_t *)demo.work;
+	clc.serverMessageSequence = head->serverMessageSequence;
+	clc.serverCommandSequence = head->serverCommandSequence;
+	clc.lastExecutedServerCommand = head->lastExecutedServerCommand;
+	clc.demoCommandSequence = head->demoCommandSequence;
+	cl.parseEntitiesNum = head->parseEntitiesNum;
+	cl.newSnapshots = head->newSnapshots;
+
+	p = (const byte *)( head + 1 );
+	Com_Memcpy( &cl.snap, p, sizeof( cl.snap ) );
+	p += sizeof( cl.snap );
+	Com_Memcpy( cl.snapshots, p, sizeof( cl.snapshots ) );
+	p += sizeof( cl.snapshots );
+	for ( i = 0; i < head->numEntities; i++ ) {
+		Com_Memcpy( &cl.parseEntities[ ( head->firstEntity + i ) & ( MAX_PARSE_ENTITIES - 1 ) ], p, sizeof( entityState_t ) );
+		p += sizeof( entityState_t );
+	}
+	for ( i = 0; i < MAX_RELIABLE_COMMANDS; i++ ) {
+		clc.serverCommandsIgnore[i] = *p++ ? qtrue : qfalse;
+		len = (int)strlen( (const char *)p ) + 1;
+		Com_Memcpy( clc.serverCommands[i], p, len );
+		p += len;
+	}
+}
+
+
+// words of zero, words that are not, those words; and again
+static int CL_DemoPackWords( const int *in, int words, int *out ) {
+	int *start, i, n;
+
+	start = out;
+	for ( i = 0; i < words; ) {
+		for ( n = 0; i + n < words && in[ i + n ] == 0; n++ ) {
+		}
+		*out++ = n;
+		i += n;
+		for ( n = 0; i + n < words && in[ i + n ] != 0; n++ ) {
+		}
+		*out++ = n;
+		Com_Memcpy( out, in + i, n * 4 );
+		out += n;
+		i += n;
+	}
+	return (int)( out - start );
+}
+
+
+static void CL_DemoUnpackWords( const int *in, int inWords, int *out ) {
+	const int *end;
+	int n;
+
+	for ( end = in + inWords; in < end; ) {
+		n = *in++;
+		Com_Memset( out, 0, n * 4 );
+		out += n;
+		n = *in++;
+		Com_Memcpy( out, in, n * 4 );
+		out += n;
+		in += n;
+	}
+}
+
+
+// every other key goes, and they are made half as often from now on
+static void CL_DemoThinKeys( void ) {
+	int i, k;
+
+	for ( i = 1, k = 1; i < demo.numKeys; i++ ) {
+		if ( i & 1 ) {
+			demo.keyBytes -= demo.keys[i].words * 4;
+			free( demo.keys[i].data );
+		} else {
+			demo.keys[k++] = demo.keys[i];
+		}
+	}
+	demo.numKeys = k;
+	demo.keyMsec *= 2;
+}
+
+
+static void CL_DemoAddKey( void ) {
+	demoKey_t	*key;
+	int			words, *packed;
+
+	words = CL_DemoPackKey();
+	packed = (int *)( demo.work + demo.workSize );	// behind it: twice as much at the worst
+	words = CL_DemoPackWords( (const int *)demo.work, words, packed );
+	while ( demo.numKeys > 1 && demo.keyBytes + words * 4 > DEMO_KEY_BYTES ) {
+		CL_DemoThinKeys();
+	}
+	if ( demo.numKeys == demo.maxKeys ) {
+		demo.maxKeys = demo.maxKeys ? demo.maxKeys * 2 : 64;
+		demo.keys = realloc( demo.keys, demo.maxKeys * sizeof( demo.keys[0] ) );
+		if ( !demo.keys ) {
+			Com_Error( ERR_FATAL, "CL_DemoAddKey: out of memory" );
+		}
+	}
+	key = &demo.keys[ demo.numKeys ];
+	key->data = malloc( words * 4 );
+	if ( !key->data ) {
+		return;
+	}
+	Com_Memcpy( key->data, packed, words * 4 );
+	key->words = words;
+	key->sequence = clc.serverMessageSequence;
+	key->serverTime = cl.snap.serverTime;
+	key->filePos = FS_FTell( clc.demofile );
+	demo.keyBytes += words * 4;
+	demo.numKeys++;
+}
+
+
+static void CL_DemoRestoreKey( const demoKey_t *key ) {
+	CL_DemoUnpackWords( key->data, key->words, (int *)demo.work );
+	CL_DemoUnpackKey();
+	FS_Seek( clc.demofile, key->filePos, FS_SEEK_SET );
+}
+
+
+/*
+=================
+CL_DemoNext
+
+The next message read, as the engine reads one; qfalse at the end
+=================
+*/
+static qboolean CL_DemoNext( void ) {
+	msg_t	buf;
+	byte	bufData[ MAX_MSGLEN_BUF ];
+	int		sequence;
+	const demoKey_t *last;
+
+	if ( FS_FTell( clc.demofile ) >= demo.endPos || !CL_DemoReadRaw( &buf, bufData, &sequence ) ) {
+		return qfalse;
+	}
+	clc.serverMessageSequence = sequence;
+	clc.lastPacketTime = cls.realtime;
+	clc.demoCommandSequence = clc.serverCommandSequence;
+	CL_ParseServerMessage( &buf );
+
+	last = &demo.keys[ demo.numKeys - 1 ];
+	if ( sequence > last->sequence && cl.snap.valid && cl.snap.messageNum == sequence
+		&& cl.snap.serverTime - last->serverTime >= demo.keyMsec ) {
+		CL_DemoAddKey();
+	}
+	return qtrue;
+}
+
+
+/*
+=================
+CL_DemoSeek
+
+The demo read to that message: the snapshots up to it are at hand then, as many as
+the engine keeps. qfalse past the end.
+=================
+*/
+static qboolean CL_DemoSeek( int sequence ) {
+	const demoKey_t *key;
+	int i;
+
+	if ( sequence - clc.serverMessageSequence <= 0 && cl.snap.messageNum - sequence < PACKET_BACKUP ) {
+		return qtrue;
+	}
+	if ( sequence > demo.lastSequence ) {
+		return qfalse;
+	}
+	key = &demo.keys[0];
+	for ( i = 1; i < demo.numKeys && demo.keys[i].sequence <= sequence; i++ ) {
+		key = &demo.keys[i];
+	}
+	// back: from the key. Ahead: from the key if that is nearer than from here
+	if ( sequence - clc.serverMessageSequence <= 0 || key->sequence > clc.serverMessageSequence ) {
+		CL_DemoRestoreKey( key );
+	}
+	while ( clc.serverMessageSequence < sequence ) {
+		if ( !CL_DemoNext() ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+
+/*
+=================
+CL_DemoOpen
+
+The cgame takes the demo over, as it stands. qfalse if there is nothing to take.
+=================
+*/
+qboolean CL_DemoOpen( void ) {
+	if ( demo.open ) {
+		return qtrue;
+	}
+	if ( !clc.demoplaying || clc.demofile == FS_INVALID_HANDLE || cls.state != CA_ACTIVE || !cl.snap.valid
+		|| clc.demorecording || com_timedemo->integer ) {
+		return qfalse;
+	}
+	// it has to be a file that can be gone back in
+	demo.endPos = FS_FTell( clc.demofile );
+	if ( demo.endPos <= 0 || FS_Seek( clc.demofile, demo.endPos, FS_SEEK_SET ) != 0 ) {
+		return qfalse;
+	}
+	demo.workSize = ( sizeof( demoKeyHead_t ) + sizeof( cl.snap ) + sizeof( cl.snapshots ) + sizeof( cl.parseEntities )
+		+ sizeof( clc.serverCommands ) + MAX_RELIABLE_COMMANDS + 8 ) & ~3;
+	demo.work = malloc( demo.workSize * 3 + 16 );
+	if ( !demo.work ) {
+		return qfalse;
+	}
+	demo.firstSequence = cl.snap.messageNum;
+	demo.firstTime = cl.snap.serverTime;
+	CL_DemoScan();
+	demo.keyMsec = DEMO_KEY_MSEC;
+	demo.numKeys = 0;
+	demo.keyBytes = 0;
+	CL_DemoAddKey();
+	if ( !demo.numKeys ) {
+		free( demo.work );
+		demo.work = NULL;
+		return qfalse;
+	}
+	demo.open = qtrue;
+	return qtrue;
+}
+
+
+/*
+=================
+CL_DemoClose
+
+The engine has the demo again, from where it stands, or (finish) at its end, which
+ends it at the next frame.
+=================
+*/
+void CL_DemoClose( qboolean finish ) {
+	int i;
+
+	if ( !demo.open ) {
+		return;
+	}
+	for ( i = 0; i < demo.numKeys; i++ ) {
+		free( demo.keys[i].data );
+	}
+	free( demo.keys );
+	free( demo.work );
+	Com_Memset( &demo, 0, sizeof( demo ) );
+
+	if ( clc.demofile != FS_INVALID_HANDLE ) {
+		if ( finish ) {
+			FS_Seek( clc.demofile, 0, FS_SEEK_END );
+		}
+		// the engine's clock goes on from the snapshot at hand
+		cl.serverTime = cl.oldServerTime = cl.snap.serverTime;
+		cl.serverTimeDelta = cl.snap.serverTime - cls.realtime;
+		cl.oldFrameServerTime = cl.snap.serverTime;
+	}
+}
+
+
+/*
+=================
+CL_DemoInfo
+
+0: the first snapshot's number, 1: the last one's, 2: the first one's time, 3: the
+last one's, 4: a video is being recorded, 5: the frame's milliseconds as the engine
+counts them (the video's, then), 6: keys, 7: their bytes
+=================
+*/
+void CL_DemoInfo( int *info, int count ) {
+	int values[8], i;
+
+	Com_Memset( values, 0, sizeof( values ) );
+	if ( demo.open ) {
+		values[0] = demo.firstSequence;
+		values[1] = demo.lastSequence;
+		values[2] = demo.firstTime;
+		values[3] = demo.lastTime;
+		values[6] = demo.numKeys;
+		values[7] = demo.keyBytes;
+	}
+	values[4] = CL_VideoRecording();
+	values[5] = cls.frametime;
+	for ( i = 0; i < count && i < ARRAY_LEN( values ); i++ ) {
+		info[i] = values[i];
+	}
+}
+
+
+/*
+=================
+CL_DemoSnapshot
+
+Any snapshot of the demo; qfalse if the message of that number has none
+=================
+*/
+qboolean CL_DemoSnapshot( int sequence ) {
+	if ( !demo.open || !CL_DemoSeek( sequence ) ) {
+		return qfalse;
+	}
+	return cl.snap.messageNum - sequence >= 0;
+}
+
+
+/*
+=================
+CL_DemoServerCommand
+
+A server command of around where the demo was last read to; qfalse if it is not
+among those the engine has there
+=================
+*/
+qboolean CL_DemoServerCommand( int sequence ) {
+	if ( !demo.open ) {
+		return qfalse;
+	}
+	while ( clc.serverCommandSequence - sequence < 0 ) {
+		if ( !CL_DemoNext() ) {
+			return qfalse;
+		}
+	}
+	return clc.serverCommandSequence - sequence < MAX_RELIABLE_COMMANDS;
+}

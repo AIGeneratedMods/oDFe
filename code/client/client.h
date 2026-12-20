@@ -448,6 +448,14 @@ void CL_StartHunkUsers( void );
 
 void CL_Disconnect_f( void );
 void CL_ReadDemoMessage( void );
+
+// cl_demo.c: a demo read at the cgame's word
+qboolean CL_DemoDriven( void );
+qboolean CL_DemoOpen( void );
+void CL_DemoClose( qboolean finish );
+void CL_DemoInfo( int *info, int count );
+qboolean CL_DemoSnapshot( int sequence );
+qboolean CL_DemoServerCommand( int sequence );
 void CL_StopRecord_f( void );
 
 void CL_InitDownloads( void );

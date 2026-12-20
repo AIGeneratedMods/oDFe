@@ -240,11 +240,18 @@ CL_GetServerCommand
 Set up argc/argv for the given command
 ===================
 */
-static qboolean CL_GetServerCommand( int serverCommandNumber ) {
+static qboolean CL_GetServerCommand( int serverCommandNumber, qboolean demoRead ) {
 	const char *s;
 	const char *cmd;
 	static char bigConfigString[BIG_INFO_STRING];
 	int argc, index;
+
+	// demoRead: a command of a demo the cgame reads in its own order (cl_demo.c).
+	// It is given as it is; the engine's game state and command count are left alone
+	if ( demoRead && !CL_DemoServerCommand( serverCommandNumber ) ) {
+		Cmd_Clear();
+		return qfalse;
+	}
 
 	// if we have irretrievably lost a reliable command, drop the connection
 	if ( clc.serverCommandSequence - serverCommandNumber >= MAX_RELIABLE_COMMANDS ) {
@@ -265,7 +272,9 @@ static qboolean CL_GetServerCommand( int serverCommandNumber ) {
 
 	index = serverCommandNumber & ( MAX_RELIABLE_COMMANDS - 1 );
 	s = clc.serverCommands[ index ];
-	clc.lastExecutedServerCommand = serverCommandNumber;
+	if ( !demoRead ) {
+		clc.lastExecutedServerCommand = serverCommandNumber;
+	}
 
 	Com_DPrintf( "serverCommand: %i : %s\n", serverCommandNumber, s );
 
@@ -278,6 +287,11 @@ rescan:
 	Cmd_TokenizeString( s );
 	cmd = Cmd_Argv(0);
 	argc = Cmd_Argc();
+
+	if ( demoRead && ( !strcmp( cmd, "disconnect" ) || !strcmp( cmd, "clientLevelShot" ) ) ) {
+		Cmd_Clear();
+		return qfalse;
+	}
 
 	if ( !strcmp( cmd, "disconnect" ) ) {
 		// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=552
@@ -311,6 +325,10 @@ rescan:
 		strcat( bigConfigString, "\"" );
 		s = bigConfigString;
 		goto rescan;
+	}
+
+	if ( demoRead ) {
+		return qtrue;
 	}
 
 	if ( !strcmp( cmd, "cs" ) ) {
@@ -392,6 +410,7 @@ void CL_ShutdownCGame( void ) {
 	VM_Call( cgvm, 0, CG_SHUTDOWN );
 	VM_Free( cgvm );
 	cgvm = NULL;
+	CL_DemoClose( qfalse );
 	FS_VM_CloseFiles( H_CGAME );
 }
 
@@ -444,6 +463,37 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 
 	if ( !Q_stricmp( key, "trap_Key_CapsLockOn_Q3E" ) ) {
 		Com_sprintf( value, valueSize, "%i", CG_KEY_CAPSLOCK_ON );
+		return qtrue;
+	}
+
+	// a demo read at the cgame's word (cl_demo.c)
+	if ( !Q_stricmp( key, "trap_Demo_Open_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_OPEN );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_Close_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_CLOSE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_Info_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_INFO );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_GetSnapshot_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_GETSNAPSHOT );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_GetServerCommand_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_GETSERVERCOMMAND );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Key_GetBindingBuf_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_KEY_GETBINDINGBUF_EXT );
 		return qtrue;
 	}
 
@@ -664,7 +714,7 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 	case CG_GETSNAPSHOT:
 		return CL_GetSnapshot( args[1], VMA(2) );
 	case CG_GETSERVERCOMMAND:
-		return CL_GetServerCommand( args[1] );
+		return CL_GetServerCommand( args[1], qfalse );
 	case CG_GETCURRENTCMDNUMBER:
 		return CL_GetCurrentCmdNumber();
 	case CG_GETUSERCMD:
@@ -800,6 +850,31 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 
 	case CG_KEY_CAPSLOCK_ON:
 		return Key_CapsLockOn();
+
+	case CG_DEMO_OPEN:
+		return CL_DemoOpen();
+
+	case CG_DEMO_CLOSE:
+		CL_DemoClose( args[1] );
+		return 0;
+
+	case CG_DEMO_INFO:
+		VM_CHECKBOUNDS( cgvm, args[1], args[2] * sizeof( int ) );
+		CL_DemoInfo( VMA(1), args[2] );
+		return 0;
+
+	case CG_DEMO_GETSNAPSHOT:
+		return CL_DemoSnapshot( args[1] ) && CL_GetSnapshot( args[1], VMA(2) );
+
+	case CG_DEMO_GETSERVERCOMMAND:
+		return CL_GetServerCommand( args[1], qtrue );
+
+	case CG_KEY_GETBINDINGBUF_EXT: {
+		const char *binding = Key_GetBinding( args[1] );
+		VM_CHECKBOUNDS( cgvm, args[2], args[3] );
+		Q_strncpyz( VMA(2), binding ? binding : "", args[3] );
+		return 0;
+	}
 
 	case CG_TRAP_GETVALUE:
 		VM_CHECKBOUNDS( cgvm, args[1], args[2] );
@@ -1146,6 +1221,13 @@ void CL_SetCGameTime( void ) {
 		if ( cls.state != CA_ACTIVE ) {
 			return;
 		}
+	}
+
+	// the cgame reads the demo itself, at its own time (cl_demo.c)
+	if ( clc.demoplaying && CL_DemoDriven() ) {
+		cl.oldFrameServerTime = cl.snap.serverTime;
+		cl.newSnapshots = qfalse;
+		return;
 	}
 
 	// if we have gotten to this point, cl.snap is guaranteed to be valid
