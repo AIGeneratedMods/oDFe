@@ -862,18 +862,22 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return Key_CapsLockOn();
 
 	case CG_DEMO_OPEN:
-		return CL_DemoOpen();
+		return CL_DemoOpen( args[1] );
 
 	case CG_DEMO_CLOSE:
-		CL_DemoClose( args[1] );
+		CL_DemoClose( qtrue );
 		return 0;
 
 	case CG_DEMO_INFO:
+		if ( args[2] < 0 || args[2] > DEMO_INFO_COUNT ) {
+			return 0;
+		}
 		VM_CHECKBOUNDS( cgvm, args[1], args[2] * sizeof( int ) );
 		CL_DemoInfo( VMA(1), args[2] );
-		return 0;
+		return args[2];
 
 	case CG_DEMO_GETSNAPSHOT:
+		VM_CHECKBOUNDS( cgvm, args[2], sizeof( snapshot_t ) );
 		return CL_DemoSnapshot( args[1] ) && CL_GetSnapshot( args[1], VMA(2) );
 
 	case CG_DEMO_GETSERVERCOMMAND:

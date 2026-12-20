@@ -451,10 +451,10 @@ void CL_ReadDemoMessage( void );
 
 // cl_demo.c: a demo read at the cgame's word
 qboolean CL_DemoDriven( void );
-qboolean CL_DemoOpen( void );
+qboolean CL_DemoOpen( int version );
 void CL_DemoClose( qboolean finish );
 void CL_DemoCGameShutdown( void );
-qboolean CL_DemoSaveState( int time, int keep, int keepBytes );
+int CL_DemoSaveState( int time, int keep, int keepBytes );
 int CL_DemoRestoreState( int time, int from, int keep, int keepBytes );
 void CL_DemoInfo( int *info, int count );
 qboolean CL_DemoSnapshot( int sequence );

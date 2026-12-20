@@ -196,6 +196,28 @@ typedef enum {
 
 } cgameImport_t;
 
+// CG_DEMO_OPEN is given the version the cgame was written for, and refused for another
+#define DEMO_API_VERSION		1
+
+// what CG_DEMO_INFO fills, in this order
+#define DEMO_INFO_FIRST_SNAPSHOT	0	// the number of the snapshot at hand when the demo was opened
+#define DEMO_INFO_LAST_SNAPSHOT		1
+#define DEMO_INFO_FIRST_TIME		2	// their server times
+#define DEMO_INFO_LAST_TIME			3
+#define DEMO_INFO_VIDEO				4	// a video is being recorded
+#define DEMO_INFO_FRAME_MSEC		5	// the frame's milliseconds as the engine counts them (the video's, then)
+#define DEMO_INFO_KEYS				6	// states of the parser kept
+#define DEMO_INFO_KEY_BYTES			7
+#define DEMO_INFO_RESTARTED			8	// the cgame that had this demo before was shut down in it
+#define DEMO_INFO_STATES			9	// states of the cgame kept
+#define DEMO_INFO_STATE_BYTES		10
+#define DEMO_INFO_STATE_MSEC		11	// of the demo, between two of them
+#define DEMO_INFO_COUNT				12
+
+// CG_DEMO_SAVESTATE and CG_DEMO_RESTORESTATE give this if the engine cannot keep
+// states of this cgame (it is not a QVM, or there is no memory for them)
+#define DEMO_STATE_CANNOT			-1
+
 
 /*
 ==================================================================

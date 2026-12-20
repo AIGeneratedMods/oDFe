@@ -578,6 +578,12 @@ static void CL_Record_f( void ) {
 		return;
 	}
 
+	// (the engine does not read that demo's messages one after the other: cl_demo.c)
+	if ( CL_DemoDriven() ) {
+		Com_Printf( "The cgame has this demo: it cannot be recorded from.\n" );
+		return;
+	}
+
 	// sync 0 doesn't prevent recording, so not forcing it off .. everyone does g_sync 1 ; record ; g_sync 0 ..
 	if ( NET_IsLocalAddress( &clc.serverAddress ) && !Cvar_VariableIntegerValue( "g_synchronousClients" ) ) {
 		Com_Printf (S_COLOR_YELLOW "WARNING: You should set 'g_synchronousClients 1' for smoother demo recording\n");
