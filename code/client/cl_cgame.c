@@ -781,7 +781,16 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 	case CG_GETCURRENTCMDNUMBER:
 		return CL_GetCurrentCmdNumber();
 	case CG_GETUSERCMD:
-		return CL_GetUserCmd( args[1], VMA(2) );
+		if ( !CL_GetUserCmd( args[1], VMA(2) ) ) {
+			return qfalse;
+		}
+		// The demo player's time may stand or go slowly, and the commands, which nobody
+		// gave, all have that time then: a cgame takes its oldest one being ahead of the
+		// snapshot for a connection interrupted. They are from before any snapshot.
+		if ( CL_DemoDriven() ) {
+			( (usercmd_t *)VMA(2) )->serverTime = 0;
+		}
+		return qtrue;
 	case CG_SETUSERCMDVALUE:
 		CL_SetUserCmdValue( args[1], VMF(2) );
 		return 0;
