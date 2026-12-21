@@ -380,6 +380,9 @@ void CL_MouseEvent( int dx, int dy /*, int time*/ ) {
 		VM_Call( uivm, 2, UI_MOUSE_EVENT, (int)mdx, (int)mdy );
 	} else if ( Key_GetCatcher() & KEYCATCH_CGAME ) {
 		VM_Call( cgvm, 2, CG_MOUSE_EVENT, dx, dy );
+	} else if ( CL_DemoCatching() ) {
+		// the demo player's cursor and scrubbing (cl_demo.c)
+		CL_DemoMouseEvent( dx, dy );
 	} else {
 		cl.mouseDx[cl.mouseIndex] += dx;
 		cl.mouseDy[cl.mouseIndex] += dy;

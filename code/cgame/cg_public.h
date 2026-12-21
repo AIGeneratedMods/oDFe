@@ -186,11 +186,37 @@ typedef enum {
 	CG_KEY_CAPSLOCK_ON,
 	CG_TRAP_GETVALUE = COM_TRAP_GETVALUE,
 
+	// the demo player's (cl_demo.c), at numbers of their own so that calls added above
+	// do not move them (a cgame finds them by name: CL_GetValue)
+	CG_DEMO_STATE = 800,
+	CG_DEMO_ADDMARKRULE,
+
 	// at a number of its own, so that calls added above do not move it (a cgame finds it
 	// by name: CL_GetValue)
 	CG_KEY_CHAREVENTS = 810,
 
 } cgameImport_t;
+
+// the demo player's calls (cl_demo.c) are given the version the cgame was written for,
+// and refuse another
+#define DEMO_API_VERSION		2
+
+// what CG_DEMO_STATE fills, in this order: what the player does in the frame being run
+// (all 0 when it does not have the demo)
+#define DEMO_STATE_ACTIVE			0	// the player has the demo
+#define DEMO_STATE_TIME				1	// the frame's time
+#define DEMO_STATE_FRACTION			2	// float bits: the part of a millisecond past it
+#define DEMO_STATE_SPEED			3	// float bits: under 0 backwards, 0 paused
+#define DEMO_STATE_CATCHUP			4	// 1: a frame of catching up to a time, neither heard nor seen; 2: the first after a state was put back
+#define DEMO_STATE_JUMPED			5	// the frame drawn is the first after a seek
+#define DEMO_STATE_COUNT			6
+
+// CG_DEMO_ADDMARKRULE ( version, stat, mask, kind ): a mark on the bar where those bits of
+// ps.stats[stat] change from a snapshot to the next of the same life; the first rule
+// that matches gives the kind
+#define DEMO_MARK_START				0
+#define DEMO_MARK_CHECKPOINT		1
+#define DEMO_MARK_STOP				2
 
 
 /*

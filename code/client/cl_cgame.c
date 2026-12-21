@@ -226,6 +226,9 @@ static void CL_ConfigstringModified( void ) {
 		cl.gameState.dataCount += len + 1;
 	}
 
+	// the demo player keeps the game state of each state it saves
+	CL_DemoGameStateChanged();
+
 	if ( index == CS_SYSTEMINFO ) {
 		// parse serverId and other cvars
 		CL_SystemInfoChanged( qfalse );
@@ -245,6 +248,15 @@ static qboolean CL_GetServerCommand( int serverCommandNumber ) {
 	const char *cmd;
 	static char bigConfigString[BIG_INFO_STRING];
 	int argc, index;
+	qboolean driven;
+
+	// the demo player reads the demo in the cgame's order (cl_demo.c): it makes sure
+	// the command is at hand, back or ahead of where the reader is
+	driven = CL_DemoDriven();
+	if ( driven && !CL_DemoServerCommand( serverCommandNumber ) ) {
+		Cmd_Clear();
+		return qfalse;
+	}
 
 	// if we have irretrievably lost a reliable command, drop the connection
 	if ( clc.serverCommandSequence - serverCommandNumber >= MAX_RELIABLE_COMMANDS ) {
@@ -278,6 +290,11 @@ rescan:
 	Cmd_TokenizeString( s );
 	cmd = Cmd_Argv(0);
 	argc = Cmd_Argc();
+
+	if ( driven && ( !strcmp( cmd, "disconnect" ) || !strcmp( cmd, "clientLevelShot" ) ) ) {
+		Cmd_Clear();
+		return qfalse;
+	}
 
 	if ( !strcmp( cmd, "disconnect" ) ) {
 		// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=552
@@ -393,6 +410,7 @@ void CL_ShutdownCGame( void ) {
 	VM_Call( cgvm, 0, CG_SHUTDOWN );
 	VM_Free( cgvm );
 	cgvm = NULL;
+	CL_DemoCGameShutdown();
 	FS_VM_CloseFiles( H_CGAME );
 }
 
@@ -448,6 +466,19 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 		return qtrue;
 	}
 
+	// the engine's demo player (cl_demo.c)
+	if ( !Q_stricmp( key, "trap_Demo_State_ODFE" ) ) {
+		CL_DemoAsked();
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_STATE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_AddMarkRule_ODFE" ) ) {
+		CL_DemoAsked();
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_ADDMARKRULE );
+		return qtrue;
+	}
+
 	if ( !Q_stricmp( key, "trap_Key_CharEvents_ODFE" ) ) {
 		Com_sprintf( value, valueSize, "%i", CG_KEY_CHAREVENTS );
 		return qtrue;
@@ -469,12 +500,79 @@ static void CL_ForceFixedDlights( void ) {
 
 /*
 ====================
+CL_DemoMuted
+
+While the demo player catches up to a time (cl_demo.c), the cgame's frames are run
+without being heard or seen: what they would print, sound, draw or send is not done,
+and no file is opened to be written. While it shows the demo on the way to a time, they
+are seen and no more. qtrue with what to return if the call is one of those.
+====================
+*/
+static qboolean CL_DemoMuted( intptr_t *args, int mute, intptr_t *ret ) {
+	*ret = 0;
+	switch ( args[0] ) {
+	case CG_FS_FOPENFILE:
+		if ( args[3] == FS_READ ) {
+			return qfalse;
+		}
+		if ( args[2] ) {
+			VM_CHECKBOUNDS( cgvm, args[2], sizeof( fileHandle_t ) );
+			*(fileHandle_t *)VMA(2) = 0;
+		}
+		*ret = -1;
+		return qtrue;
+	case CG_FS_WRITE:		// (to a file opened before: its lines are not written again)
+	case CG_PRINT:
+	case CG_SENDCONSOLECOMMAND:
+	case CG_SENDCLIENTCOMMAND:
+	case CG_UPDATESCREEN:
+	case CG_S_STARTSOUND:
+	case CG_S_STARTLOCALSOUND:
+	case CG_S_CLEARLOOPINGSOUNDS:
+	case CG_S_ADDLOOPINGSOUND:
+	case CG_S_ADDREALLOOPINGSOUND:
+	case CG_S_STOPLOOPINGSOUND:
+	case CG_S_UPDATEENTITYPOSITION:
+	case CG_S_RESPATIALIZE:
+	case CG_S_STARTBACKGROUNDTRACK:
+	case CG_S_STOPBACKGROUNDTRACK:
+		return qtrue;
+	case CG_R_CLEARSCENE:
+	case CG_R_ADDREFENTITYTOSCENE:
+	case CG_R_ADDREFENTITYTOSCENE2:
+	case CG_R_ADDPOLYTOSCENE:
+	case CG_R_ADDPOLYSTOSCENE:
+	case CG_R_ADDLIGHTTOSCENE:
+	case CG_R_ADDADDITIVELIGHTTOSCENE:
+	case CG_R_ADDLINEARLIGHTTOSCENE:
+	case CG_R_RENDERSCENE:
+	case CG_R_SETCOLOR:
+	case CG_R_DRAWSTRETCHPIC:
+	case CG_CIN_DRAWCINEMATIC:
+	case CG_KEY_SETCATCHER:	// (the keys are as they are now, not as they were then)
+		return mute == DEMO_MUTE_CATCHUP;
+	default:
+		return qfalse;
+	}
+}
+
+
+/*
+====================
 CL_CgameSystemCalls
 
 The cgame module is making a system call
 ====================
 */
 static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
+	intptr_t ret;
+	int mute;
+
+	mute = CL_DemoMute();
+	if ( mute && CL_DemoMuted( args, mute, &ret ) ) {
+		return ret;
+	}
+
 	switch( args[0] ) {
 	case CG_PRINT:
 		Com_Printf( "%s", (const char*)VMA(1) );
@@ -665,16 +763,40 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		CL_GetGameState( VMA(1) );
 		return 0;
 	case CG_GETCURRENTSNAPSHOTNUMBER:
+		if ( CL_DemoDriven() ) {
+			CL_DemoCurrentSnapshot( VMA(1), VMA(2) );
+			return 0;
+		}
 		CL_GetCurrentSnapshotNumber( VMA(1), VMA(2) );
 		return 0;
 	case CG_GETSNAPSHOT:
-		return CL_GetSnapshot( args[1], VMA(2) );
+		if ( CL_DemoDriven() && !CL_DemoSnapshot( args[1] ) ) {
+			return qfalse;
+		}
+		if ( !CL_GetSnapshot( args[1], VMA(2) ) ) {
+			return qfalse;
+		}
+		CL_DemoSeen( VMA(2) );
+		return qtrue;
 	case CG_GETSERVERCOMMAND:
-		return CL_GetServerCommand( args[1] );
+		if ( !CL_GetServerCommand( args[1] ) ) {
+			return qfalse;
+		}
+		CL_DemoSeenCommand();
+		return qtrue;
 	case CG_GETCURRENTCMDNUMBER:
 		return CL_GetCurrentCmdNumber();
 	case CG_GETUSERCMD:
-		return CL_GetUserCmd( args[1], VMA(2) );
+		if ( !CL_GetUserCmd( args[1], VMA(2) ) ) {
+			return qfalse;
+		}
+		// The demo player's time may stand or go slowly, and the commands, which nobody
+		// gave, all have that time then: a cgame takes its oldest one being ahead of the
+		// snapshot for a connection interrupted. They are from before any snapshot.
+		if ( CL_DemoDriven() ) {
+			( (usercmd_t *)VMA(2) )->serverTime = 0;
+		}
+		return qtrue;
 	case CG_SETUSERCMDVALUE:
 		CL_SetUserCmdValue( args[1], VMF(2) );
 		return 0;
@@ -807,6 +929,19 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 	case CG_KEY_CAPSLOCK_ON:
 		return Key_CapsLockOn();
 
+	case CG_DEMO_STATE:
+		if ( args[3] < 0 ) {
+			return 0;
+		}
+		if ( args[3] > DEMO_STATE_COUNT ) {
+			args[3] = DEMO_STATE_COUNT;
+		}
+		VM_CHECKBOUNDS( cgvm, args[2], args[3] * sizeof( int ) );
+		return CL_DemoCgState( args[1], VMA(2), args[3] );
+
+	case CG_DEMO_ADDMARKRULE:
+		return CL_DemoAddMarkRule( args[1], args[2], args[3], args[4] );
+
 	case CG_KEY_CHAREVENTS:
 		// the characters typed while the cgame catches keys: CL_CharEvent
 		cls.cgameChars = args[1] != 0;
@@ -890,6 +1025,9 @@ void CL_InitCGame( void ) {
 	}
 	cls.state = CA_LOADING;
 
+	// the demo player starts anew with each cgame (cl_demo.c)
+	CL_DemoCGameInit();
+
 	// init for this gamestate
 	// use the lastExecutedServerCommand instead of the serverCommandSequence
 	// otherwise server commands sent just before a gamestate are dropped
@@ -953,7 +1091,10 @@ CL_CGameRendering
 =====================
 */
 void CL_CGameRendering( stereoFrame_t stereo ) {
+	// the demo player sets the time of the frame, and may catch up to it first (cl_demo.c)
+	CL_DemoBeforeRender();
 	VM_Call( cgvm, 3, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying );
+	CL_DemoAfterRender();
 #ifdef DEBUG
 	VM_Debug( 0 );
 #endif
@@ -1157,6 +1298,19 @@ void CL_SetCGameTime( void ) {
 		if ( cls.state != CA_ACTIVE ) {
 			return;
 		}
+	}
+
+	// the demo player reads the demo itself, at its own time (cl_demo.c)
+	if ( clc.demoplaying && CL_DemoDriven() ) {
+		cl.oldFrameServerTime = cl.snap.serverTime;
+		cl.newSnapshots = qfalse;
+		return;
+	}
+
+	// the demo player is about to take this demo: the clock stands until it has, or a
+	// first frame of the cgame that takes long would be so much of the demo not shown
+	if ( clc.demoplaying && CL_DemoWaiting() ) {
+		cl.serverTimeDelta = cl.oldServerTime - cls.realtime + CL_TimeNudge();
 	}
 
 	// if we have gotten to this point, cl.snap is guaranteed to be valid

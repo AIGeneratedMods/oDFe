@@ -578,6 +578,12 @@ static void CL_Record_f( void ) {
 		return;
 	}
 
+	// (the engine does not read that demo's messages one after the other: cl_demo.c)
+	if ( CL_DemoDriven() ) {
+		Com_Printf( "The demo player has this demo. To record from it, set df_demo_player 0 and play it again.\n" );
+		return;
+	}
+
 	// sync 0 doesn't prevent recording, so not forcing it off .. everyone does g_sync 1 ; record ; g_sync 0 ..
 	if ( NET_IsLocalAddress( &clc.serverAddress ) && !Cvar_VariableIntegerValue( "g_synchronousClients" ) ) {
 		Com_Printf (S_COLOR_YELLOW "WARNING: You should set 'g_synchronousClients 1' for smoother demo recording\n");
@@ -1218,6 +1224,7 @@ qboolean CL_Disconnect( qboolean showMainMenu ) {
 	}
 
 	// Stop demo playback
+	CL_DemoClose( qfalse );
 	if ( clc.demofile != FS_INVALID_HANDLE ) {
 		FS_FCloseFile( clc.demofile );
 		clc.demofile = FS_INVALID_HANDLE;
@@ -4098,6 +4105,7 @@ void CL_Init( void ) {
 	Cmd_AddCommand ("record", CL_Record_f);
 	Cmd_SetCommandCompletionFunc( "record", CL_CompleteRecordName );
 	Cmd_AddCommand ("demo", CL_PlayDemo_f);
+	CL_DemoInit();		// the demo player's commands and cvars (cl_demo.c)
 	Cmd_SetCommandCompletionFunc( "demo", CL_CompleteDemoName );
 	Cmd_AddCommand ("cinematic", CL_PlayCinematic_f);
 	Cmd_AddCommand ("stoprecord", CL_StopRecord_f);
@@ -4181,6 +4189,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("disconnect");
 	Cmd_RemoveCommand ("record");
 	Cmd_RemoveCommand ("demo");
+	CL_DemoShutdown();
 	Cmd_RemoveCommand ("cinematic");
 	Cmd_RemoveCommand ("stoprecord");
 	Cmd_RemoveCommand ("connect");

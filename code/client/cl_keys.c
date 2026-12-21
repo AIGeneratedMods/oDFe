@@ -620,6 +620,12 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		if (Key_GetCatcher( ) & KEYCATCH_CGAME) {
 			Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_CGAME );
 			VM_Call( cgvm, 1, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
+			CL_DemoEventHandling();
+			return;
+		}
+
+		// and out of the demo player's controls (cl_demo.c)
+		if ( CL_DemoEscape() ) {
 			return;
 		}
 
@@ -664,8 +670,8 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		Message_Key( key );
 	} else if ( cls.state == CA_DISCONNECTED ) {
 		Console_Key( key );
-	} else {
-		// send the bound action
+	} else if ( !( CL_DemoCatching() && CL_DemoKeyDown( key ) ) ) {
+		// send the bound action (unless the demo player took the key: cl_demo.c)
 		Key_ParseBinding( key, qtrue, time );
 	}
 }
@@ -681,6 +687,7 @@ Called by CL_KeyEvent to handle a keyrelease
 static void CL_KeyUpEvent( int key, unsigned time )
 {
 	const qboolean bound = keys[key].bound;
+	const qboolean demoCatching = CL_DemoCatching();	// (a press it took ran no bind: bound is not set)
 
 	keys[key].repeats = 0;
 	keys[key].down = qfalse;
@@ -710,6 +717,10 @@ static void CL_KeyUpEvent( int key, unsigned time )
 		if ( bound || ( Key_GetCatcher() & KEYCATCH_CGAME ) ) {
 			Key_ParseBinding( key, qfalse, time );
 		}
+	}
+
+	if ( demoCatching ) {
+		CL_DemoKeyUp( key );
 	}
 
 	if ( Key_GetCatcher() & KEYCATCH_UI ) {

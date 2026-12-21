@@ -449,6 +449,37 @@ void CL_StartHunkUsers( void );
 
 void CL_Disconnect_f( void );
 void CL_ReadDemoMessage( void );
+
+// cl_demo.c: the demo player
+#define DEMO_MUTE_NONE		0	// what the cgame's frame being run may do: everything
+#define DEMO_MUTE_CATCHUP	1	// nothing heard nor seen (catching up to a time)
+#define DEMO_MUTE_SEEKING	2	// seen, not heard (shown on the way to a time)
+void CL_DemoInit( void );
+void CL_DemoShutdown( void );
+qboolean CL_DemoDriven( void );
+qboolean CL_DemoWaiting( void );
+void CL_DemoAsked( void );
+void CL_DemoClose( qboolean finish );
+void CL_DemoCGameInit( void );
+void CL_DemoCGameShutdown( void );
+void CL_DemoBeforeRender( void );
+void CL_DemoAfterRender( void );
+void CL_DemoDraw( void );
+int CL_DemoMute( void );
+void CL_DemoGameStateChanged( void );
+void CL_DemoCurrentSnapshot( int *snapshotNumber, int *serverTime );
+qboolean CL_DemoSnapshot( int sequence );
+qboolean CL_DemoServerCommand( int sequence );
+void CL_DemoSeen( const snapshot_t *snap );
+void CL_DemoSeenCommand( void );
+int CL_DemoCgState( int version, int *out, int count );
+qboolean CL_DemoAddMarkRule( int version, int stat, int mask, int kind );
+qboolean CL_DemoCatching( void );
+qboolean CL_DemoKeyDown( int key );
+void CL_DemoKeyUp( int key );
+qboolean CL_DemoMouseEvent( int dx, int dy );
+void CL_DemoEventHandling( void );
+qboolean CL_DemoEscape( void );
 void CL_StopRecord_f( void );
 
 void CL_InitDownloads( void );
