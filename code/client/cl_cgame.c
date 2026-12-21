@@ -399,6 +399,7 @@ void CL_ShutdownCGame( void ) {
 
 	Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_CGAME );
 	cls.cgameStarted = qfalse;
+	cls.cgameChars = qfalse;
 
 	if ( !cgvm ) {
 		return;
@@ -475,6 +476,11 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 	if ( !Q_stricmp( key, "trap_Demo_AddMarkRule_ODFE" ) ) {
 		CL_DemoAsked();
 		Com_sprintf( value, valueSize, "%i", CG_DEMO_ADDMARKRULE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Key_CharEvents_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_KEY_CHAREVENTS );
 		return qtrue;
 	}
 
@@ -935,6 +941,11 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 
 	case CG_DEMO_ADDMARKRULE:
 		return CL_DemoAddMarkRule( args[1], args[2], args[3], args[4] );
+
+	case CG_KEY_CHAREVENTS:
+		// the characters typed while the cgame catches keys: CL_CharEvent
+		cls.cgameChars = args[1] != 0;
+		return 0;
 
 	case CG_TRAP_GETVALUE:
 		VM_CHECKBOUNDS( cgvm, args[1], args[2] );

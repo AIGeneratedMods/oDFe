@@ -191,6 +191,10 @@ typedef enum {
 	CG_DEMO_STATE = 800,
 	CG_DEMO_ADDMARKRULE,
 
+	// at a number of its own, so that calls added above do not move it (a cgame finds it
+	// by name: CL_GetValue)
+	CG_KEY_CHAREVENTS = 810,
+
 } cgameImport_t;
 
 // the demo player's calls (cl_demo.c) are given the version the cgame was written for,
