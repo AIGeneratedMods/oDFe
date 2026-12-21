@@ -186,6 +186,10 @@ typedef enum {
 	CG_KEY_CAPSLOCK_ON,
 	CG_TRAP_GETVALUE = COM_TRAP_GETVALUE,
 
+	// at a number of its own, so that calls added above do not move it (a cgame finds it
+	// by name: CL_GetValue)
+	CG_KEY_CHAREVENTS = 810,
+
 } cgameImport_t;
 
 

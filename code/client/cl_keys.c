@@ -763,6 +763,13 @@ void CL_CharEvent( int key )
 	{
 		VM_Call( uivm, 2, UI_KEY_EVENT, key | K_CHAR_FLAG, qtrue );
 	}
+	else if ( ( Key_GetCatcher( ) & KEYCATCH_CGAME ) && cls.cgameChars && cgvm )
+	{
+		// a cgame that asked for them gets them as the ui does, but for those the flag
+		// would hide (SDL's past U+03FF)
+		if ( key < K_CHAR_FLAG )
+			VM_Call( cgvm, 2, CG_KEY_EVENT, key | K_CHAR_FLAG, qtrue );
+	}
 	else if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE )
 	{
 		Field_CharEvent( &chatField, key );

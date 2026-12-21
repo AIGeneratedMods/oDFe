@@ -304,6 +304,7 @@ typedef struct {
 	qboolean	soundRegistered;
 	qboolean	uiStarted;
 	qboolean	cgameStarted;
+	qboolean	cgameChars;		// the cgame takes the characters typed (trap_Key_CharEvents_ODFE)
 
 	int			framecount;
 	int			frametime;			// msec since last frame
