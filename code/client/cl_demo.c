@@ -203,6 +203,9 @@ typedef struct {
 	qboolean dragging;
 	qhandle_t cursor, cursorBack;
 	int barY;				// df_demo_bar_y, within the screen
+	int barX, barW, barH;	// the rail
+	int cgBarFrame;			// cls.framecount of the cgame's last CG_DEMO_BAR
+	qboolean cgBar;			// the cgame draws the bar, and the place is the one it gave
 	int barUntil;			// the bar is drawn until then, by the real clock
 	float speedBefore;		// the pause
 	qboolean mouseWas;		// the button, the frame before
@@ -1443,9 +1446,9 @@ its bind.
 =================
 */
 
-#define DP_BAR_X		48
-#define DP_BAR_W		544
-#define DP_BAR_H		6
+#define DP_OWN_X		48		// the engine's own bar
+#define DP_OWN_W		544
+#define DP_OWN_H		6
 #define DP_BAR_SHOWN	6000	// milliseconds after the last thing done
 
 static const float dp_speeds[] = { 0.05f, 0.1f, 0.25f, 0.5f, 1, 2, 4, 8, 16 };
@@ -1457,9 +1460,12 @@ static qboolean DP_CgameKeys( void ) {
 
 
 static void DP_BarPlace( void ) {
-	if ( !df_demo_bar_y ) {
+	if ( dp.cgBar || !df_demo_bar_y ) {
 		return;
 	}
+	dp.barX = DP_OWN_X;
+	dp.barW = DP_OWN_W;
+	dp.barH = DP_OWN_H;
 	dp.barY = df_demo_bar_y->integer;
 	if ( dp.barY < 24 ) {
 		dp.barY = 24;
@@ -1471,6 +1477,11 @@ static void DP_BarPlace( void ) {
 
 static void DP_ShowBar( void ) {
 	dp.barUntil = Sys_Milliseconds() + DP_BAR_SHOWN;
+}
+
+
+static qboolean DP_BarShown( void ) {
+	return Sys_Milliseconds() <= dp.barUntil || dp.dragging || dp.seeking || dp.ms >= dp.lastTime - 1;
 }
 
 
@@ -1778,12 +1789,12 @@ static float DP_BarAt( int time ) {
 
 	end = dp.lastTime;
 	if ( end <= dp.firstTime || time <= dp.firstTime ) {
-		return DP_BAR_X;
+		return dp.barX;
 	}
 	if ( time >= end ) {
-		return DP_BAR_X + DP_BAR_W;
+		return dp.barX + dp.barW;
 	}
-	return DP_BAR_X + (float)( time - dp.firstTime ) / ( end - dp.firstTime ) * DP_BAR_W;
+	return dp.barX + (float)( time - dp.firstTime ) / ( end - dp.firstTime ) * dp.barW;
 }
 
 
@@ -1791,7 +1802,7 @@ static float DP_BarAt( int time ) {
 static int DP_BarTime( void ) {
 	float f;
 
-	f = ( dp.cursorX - DP_BAR_X ) / DP_BAR_W;
+	f = ( dp.cursorX - dp.barX ) / dp.barW;
 	if ( f < 0 ) {
 		f = 0;
 	} else if ( f > 1 ) {
@@ -1802,7 +1813,7 @@ static int DP_BarTime( void ) {
 
 
 static qboolean DP_OverBar( void ) {
-	return dp.cursorY >= dp.barY - 8 && dp.cursorY <= dp.barY + DP_BAR_H + 8;
+	return dp.cursorY >= dp.barY - 8 && dp.cursorY <= dp.barY + dp.barH + 8;
 }
 
 
@@ -2132,40 +2143,42 @@ void CL_DemoDraw( void ) {
 		SCR_DrawPic( 0, 200, 160, 120, dp.planPic );
 	}
 	DP_Click();
+	// the cgame drew it in this frame (CG_DEMO_BAR): nothing is drawn here
+	dp.cgBar = dp.cgBarFrame == cls.framecount;
 	DP_BarPlace();
-	if ( Sys_Milliseconds() > dp.barUntil && !dp.dragging && !dp.seeking && dp.ms < dp.lastTime - 1 ) {
+	if ( dp.cgBar || !DP_BarShown() ) {
 		return;
 	}
 	// a plane behind it all, the line of keys too when that is shown: the HUD may be there
 	i = dp.controls && !DP_CgameKeys() ? 26 : 9;
-	SCR_FillRect( DP_BAR_X - 10, dp.barY - i, DP_BAR_W + 20, i + 25, back );
-	SCR_FillRect( DP_BAR_X, dp.barY, DP_BAR_W, DP_BAR_H, rail );
-	SCR_FillRect( DP_BAR_X, dp.barY, DP_BarAt( dp.lastTime ) - DP_BAR_X, DP_BAR_H, read );
+	SCR_FillRect( dp.barX - 10, dp.barY - i, dp.barW + 20, i + 25, back );
+	SCR_FillRect( dp.barX, dp.barY, dp.barW, dp.barH, rail );
+	SCR_FillRect( dp.barX, dp.barY, DP_BarAt( dp.lastTime ) - dp.barX, dp.barH, read );
 	x = DP_BarAt( dp.ms );
-	SCR_FillRect( DP_BAR_X, dp.barY, x - DP_BAR_X, DP_BAR_H, played );
+	SCR_FillRect( dp.barX, dp.barY, x - dp.barX, dp.barH, played );
 	for ( i = 0; i < dp.numMarks; i++ ) {
-		SCR_FillRect( DP_BarAt( dp.marks[i].time ) - 0.5f, dp.barY - 3, 1, DP_BAR_H + 6, markColors[ dp.marks[i].kind ] );
+		SCR_FillRect( DP_BarAt( dp.marks[i].time ) - 0.5f, dp.barY - 3, 1, dp.barH + 6, markColors[ dp.marks[i].kind ] );
 	}
-	SCR_FillRect( x - 1, dp.barY - 4, 2, DP_BAR_H + 8, colorWhite );
+	SCR_FillRect( x - 1, dp.barY - 4, 2, dp.barH + 8, colorWhite );
 	if ( dp.seeking ) {
-		SCR_FillRect( DP_BarAt( dp.seekTarget ) - 1, dp.barY - 4, 2, DP_BAR_H + 8, colorYellow );	// where it goes
+		SCR_FillRect( DP_BarAt( dp.seekTarget ) - 1, dp.barY - 4, 2, dp.barH + 8, colorYellow );	// where it goes
 	}
 
 	DP_TimeText( now, sizeof( now ), dp.ms - dp.firstTime, qtrue );
 	DP_TimeText( end, sizeof( end ), dp.lastTime - dp.firstTime, qfalse );
 	Com_sprintf( text, sizeof( text ), "%s / %s", now, end );
-	DP_DrawString( DP_BAR_X, dp.barY + 12, text, colorWhite, 8, 8 );
+	DP_DrawString( dp.barX, dp.barY + 12, text, colorWhite, 8, 8 );
 	if ( dp.seeking ) {
 		f = dp.seekTarget > dp.seekFrom ? (float)( dp.ms - dp.seekFrom ) / ( dp.seekTarget - dp.seekFrom ) : 0;
 		Com_sprintf( text, sizeof( text ), "seeking %i%%", (int)( ( f < 0 ? 0 : f > 1 ? 1 : f ) * 100 ) );
-		DP_DrawSpinner( DP_BAR_X + DP_BAR_W - 8 * (int)strlen( text ) - 9, dp.barY + 16 );
+		DP_DrawSpinner( dp.barX + dp.barW - 8 * (int)strlen( text ) - 9, dp.barY + 16 );
 	} else if ( dp.speed != 0 ) {
 		Com_sprintf( text, sizeof( text ), "%sx%.2f", dp.speed < 0 ? "back " : "", fabs( dp.speed ) );
 	} else {
 		Com_sprintf( text, sizeof( text ), "paused (%sx%.2f)", dp.speedBefore < 0 ? "back " : "",
 			dp.speedBefore != 0 ? fabs( dp.speedBefore ) : 1.0 );
 	}
-	DP_DrawString( DP_BAR_X + DP_BAR_W - 8 * (int)strlen( text ), dp.barY + 12, text, colorWhite, 8, 8 );
+	DP_DrawString( dp.barX + dp.barW - 8 * (int)strlen( text ), dp.barY + 12, text, colorWhite, 8, 8 );
 
 	if ( !dp.controls || DP_CgameKeys() ) {
 		return;
@@ -2248,7 +2261,7 @@ static void DP_Plan( void ) {
 			Cbuf_AddText( va( "%s\n", token + 4 ) );
 		}
 	} else if ( !Q_strncmp( token, "click:", 6 ) ) {	// at so many thousandths of the bar
-		dp.cursorX = DP_BAR_X + atoi( token + 6 ) * 0.001f * DP_BAR_W;
+		dp.cursorX = dp.barX + atoi( token + 6 ) * 0.001f * dp.barW;
 		dp.cursorY = dp.barY;
 		DP_KeyEvent( K_MOUSE1, qtrue );
 		DP_KeyEvent( K_MOUSE1, qfalse );
@@ -2459,9 +2472,64 @@ int CL_DemoCgState( int version, int *out, int count ) {
 		values[DEMO_STATE_SPEED] = f.i;
 		values[DEMO_STATE_CATCHUP] = dp.catchUp;
 		values[DEMO_STATE_JUMPED] = !dp.catchUp && dp.jumped;
+		// for a cgame that draws the bar
+		values[DEMO_STATE_FIRST] = dp.firstTime;
+		values[DEMO_STATE_LAST] = dp.lastTime;
+		values[DEMO_STATE_BAR] = dp.haveBase && DP_BarShown();
+		values[DEMO_STATE_HOVER] = -1;
+		if ( dp.controls && !DP_CgameKeys() ) {
+			values[DEMO_STATE_CONTROLS] = 1;
+			if ( !( Key_GetCatcher() & KEYCATCH_UI ) ) {
+				values[DEMO_STATE_CONTROLS] = 2;
+				if ( DP_OverBar() ) {
+					values[DEMO_STATE_HOVER] = DP_BarTime();
+				}
+			}
+		}
+		f.f = dp.cursorX;
+		values[DEMO_STATE_CURSORX] = f.i;
+		f.f = dp.cursorY;
+		values[DEMO_STATE_CURSORY] = f.i;
+		values[DEMO_STATE_SEEKTARGET] = dp.seeking ? dp.seekTarget : -1;
+		values[DEMO_STATE_SEEKFROM] = dp.seekFrom;
+		f.f = dp.speedBefore;
+		values[DEMO_STATE_SPEEDBEFORE] = f.i;
+		values[DEMO_STATE_MARKS] = dp.numMarks;
 	}
 	for ( i = 0; i < count && i < DEMO_STATE_COUNT; i++ ) {
 		out[i] = values[i];
+	}
+	return i;
+}
+
+
+// the cgame draws the bar in this frame, its rail there (cg_public.h CG_DEMO_BAR)
+int CL_DemoCgBar( int version, int x, int y, int w, int h ) {
+	if ( version != DEMO_API_VERSION || dp.mode != DP_PLAY || dp.catchUp ) {
+		return 0;
+	}
+	if ( w < 16 || h < 1 || h > 64 || x < 0 || x + w > SCREEN_WIDTH || y < 0 || y + h > SCREEN_HEIGHT ) {
+		return 0;
+	}
+	dp.barX = x;
+	dp.barY = y;
+	dp.barW = w;
+	dp.barH = h;
+	dp.cgBar = qtrue;
+	dp.cgBarFrame = cls.framecount;
+	return 1;
+}
+
+
+int CL_DemoCgMarks( int version, int *out, int max ) {
+	int i;
+
+	if ( version != DEMO_API_VERSION || dp.mode != DP_PLAY ) {
+		return 0;
+	}
+	for ( i = 0; i < dp.numMarks && i < max; i++ ) {
+		out[i * 2] = dp.marks[i].time;
+		out[i * 2 + 1] = dp.marks[i].kind;
 	}
 	return i;
 }

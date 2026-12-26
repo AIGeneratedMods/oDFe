@@ -479,6 +479,16 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 		return qtrue;
 	}
 
+	if ( !Q_stricmp( key, "trap_Demo_Bar_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_BAR );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Demo_Marks_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_DEMO_MARKS );
+		return qtrue;
+	}
+
 	if ( !Q_stricmp( key, "trap_Key_CharEvents_ODFE" ) ) {
 		Com_sprintf( value, valueSize, "%i", CG_KEY_CHAREVENTS );
 		return qtrue;
@@ -941,6 +951,19 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 
 	case CG_DEMO_ADDMARKRULE:
 		return CL_DemoAddMarkRule( args[1], args[2], args[3], args[4] );
+
+	case CG_DEMO_BAR:
+		return CL_DemoCgBar( args[1], args[2], args[3], args[4], args[5] );
+
+	case CG_DEMO_MARKS:
+		if ( args[3] <= 0 ) {
+			return 0;
+		}
+		if ( args[3] > 4096 ) {
+			args[3] = 4096;
+		}
+		VM_CHECKBOUNDS( cgvm, args[2], args[3] * 2 * sizeof( int ) );
+		return CL_DemoCgMarks( args[1], VMA(2), args[3] );
 
 	case CG_KEY_CHAREVENTS:
 		// the characters typed while the cgame catches keys: CL_CharEvent

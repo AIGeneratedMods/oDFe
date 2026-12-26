@@ -190,6 +190,8 @@ typedef enum {
 	// do not move them (a cgame finds them by name: CL_GetValue)
 	CG_DEMO_STATE = 800,
 	CG_DEMO_ADDMARKRULE,
+	CG_DEMO_BAR,
+	CG_DEMO_MARKS,
 
 	// at a number of its own, so that calls added above do not move it (a cgame finds it
 	// by name: CL_GetValue)
@@ -209,7 +211,26 @@ typedef enum {
 #define DEMO_STATE_SPEED			3	// float bits: under 0 backwards, 0 paused
 #define DEMO_STATE_CATCHUP			4	// 1: a frame of catching up to a time, neither heard nor seen; 2: the first after a state was put back
 #define DEMO_STATE_JUMPED			5	// the frame drawn is the first after a seek
-#define DEMO_STATE_COUNT			6
+// (a cgame that asks for the first six gets those; the rest is for one that draws the bar)
+#define DEMO_STATE_FIRST			6	// the demo's first time
+#define DEMO_STATE_LAST				7	// and its last
+#define DEMO_STATE_BAR				8	// the bar is to be seen
+#define DEMO_STATE_CONTROLS			9	// 1: the keys are the player's (their line is shown), 2: and the mouse (the cursor too)
+#define DEMO_STATE_CURSORX			10	// float bits: the cursor, 640x480
+#define DEMO_STATE_CURSORY			11
+#define DEMO_STATE_HOVER			12	// the time the cursor is at on the bar, -1: not on it
+#define DEMO_STATE_SEEKTARGET		13	// on the way there, -1: not seeking
+#define DEMO_STATE_SEEKFROM			14	// from there
+#define DEMO_STATE_SPEEDBEFORE		15	// float bits: the speed before the pause
+#define DEMO_STATE_MARKS			16	// how many marks CG_DEMO_MARKS has
+#define DEMO_STATE_COUNT			17
+
+// CG_DEMO_BAR ( version, x, y, w, h ): the cgame draws the bar in this frame, its rail at
+// that place (640x480). The engine draws none, and takes the mouse on the bar there. To
+// be called in every frame the cgame draws it: a frame without is the engine's again.
+
+// CG_DEMO_MARKS ( version, int *out, max ): the marks, a time and a DEMO_MARK_ each;
+// says how many were given
 
 // CG_DEMO_ADDMARKRULE ( version, stat, mask, kind ): a mark on the bar where those bits of
 // ps.stats[stat] change from a snapshot to the next of the same life; the first rule
