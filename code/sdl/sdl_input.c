@@ -553,17 +553,16 @@ static void IN_SetPointerCursor( void )
 }
 
 
-// from the window's points to glconfig's pixels (they differ on a high DPI screen)
-static void IN_PointerScale( float *sx, float *sy )
+// from the window's points, as SDL gives them, to glconfig's pixels
+static void IN_PointerPixels( int wx, int wy, int *x, int *y )
 {
+	float sx, sy, bx, by;
 	int w, h;
 
-	*sx = *sy = 1;
 	SDL_GetWindowSize( SDL_window, &w, &h );
-	if ( w > 0 && h > 0 ) {
-		*sx = (float)glw_state.window_width / w;
-		*sy = (float)glw_state.window_height / h;
-	}
+	CL_CursorScale( w, h, &sx, &sy, &bx, &by );
+	*x = ( wx - bx ) * sx;
+	*y = ( wy - by ) * sy;
 }
 
 
@@ -572,7 +571,6 @@ static void IN_PointerOn( int mode )
 {
 	const cursorImage_t *image, *console;
 	qboolean toConsole;
-	float sx, sy;
 	int x, y;
 
 	image = CL_CursorImage( qfalse );
@@ -591,9 +589,7 @@ static void IN_PointerOn( int mode )
 	if ( ptr.on && ptr.console != toConsole ) {
 		ptr.console = toConsole;
 		SDL_GetMouseState( &x, &y );
-		IN_PointerScale( &sx, &sy );
-		ptr.lastX = x * sx;
-		ptr.lastY = y * sy;
+		IN_PointerPixels( x, y, &ptr.lastX, &ptr.lastY );
 		IN_SetPointerCursor();
 	}
 	if ( ptr.on )
@@ -609,9 +605,7 @@ static void IN_PointerOn( int mode )
 		ptr.grabbed = qtrue;
 	}
 	SDL_GetMouseState( &x, &y );
-	IN_PointerScale( &sx, &sy );
-	ptr.lastX = x * sx;
-	ptr.lastY = y * sy;
+	IN_PointerPixels( x, y, &ptr.lastX, &ptr.lastY );
 }
 
 
@@ -637,24 +631,25 @@ qboolean IN_PointerActive( void )
 
 void IN_PointerPos( int *x, int *y )
 {
-	float sx, sy;
 	int wx, wy;
 
 	SDL_GetMouseState( &wx, &wy );
-	IN_PointerScale( &sx, &sy );
-	*x = Com_Clamp( 0, glw_state.window_width - 1, wx * sx );
-	*y = Com_Clamp( 0, glw_state.window_height - 1, wy * sy );
+	IN_PointerPixels( wx, wy, x, y );
+	*x = Com_Clamp( 0, cls.glconfig.vidWidth - 1, *x );
+	*y = Com_Clamp( 0, cls.glconfig.vidHeight - 1, *y );
 }
 
 
 void IN_PointerWarp( int x, int y )
 {
-	float sx, sy;
+	float sx, sy, bx, by;
+	int w, h;
 
-	IN_PointerScale( &sx, &sy );
+	SDL_GetWindowSize( SDL_window, &w, &h );
+	CL_CursorScale( w, h, &sx, &sy, &bx, &by );
 	ptr.lastX = x;
 	ptr.lastY = y;
-	SDL_WarpMouseInWindow( SDL_window, x / sx, y / sy );
+	SDL_WarpMouseInWindow( SDL_window, x / sx + bx, y / sy + by );
 }
 
 
@@ -1424,12 +1419,9 @@ void HandleEvents( void )
 				else if( ptr.on && !ptr.console )
 				{
 					// the system's cursor: the move in glconfig's pixels
-					float sx, sy;
 					int x, y;
 
-					IN_PointerScale( &sx, &sy );
-					x = e.motion.x * sx;
-					y = e.motion.y * sy;
+					IN_PointerPixels( e.motion.x, e.motion.y, &x, &y );
 					if( x != ptr.lastX || y != ptr.lastY )
 						Com_QueueEvent( in_eventTime, SE_MOUSE, x - ptr.lastX, y - ptr.lastY, 0, NULL );
 					ptr.lastX = x;

@@ -430,6 +430,40 @@ int CL_PointerWanted( qboolean consoleFrees ) {
 
 /*
 =================
+CL_CursorScale
+
+For the system's input code: from the inside of its window (width x height, in the
+units the system has the mouse in) to glconfig's pixels: ( x - biasX ) * scaleX. The
+two differ with r_renderScale, r_ext_supersample and on a high DPI screen; with
+r_renderScale 2 and 4 the picture keeps its shape, between black bars.
+=================
+*/
+void CL_CursorScale( int width, int height, float *scaleX, float *scaleY, float *biasX, float *biasY ) {
+	int mode;
+
+	*scaleX = *scaleY = 1;
+	*biasX = *biasY = 0;
+	if ( width <= 0 || height <= 0 || cls.glconfig.vidWidth <= 0 || cls.glconfig.vidHeight <= 0 ) {
+		return;
+	}
+	*scaleX = (float)cls.glconfig.vidWidth / width;
+	*scaleY = (float)cls.glconfig.vidHeight / height;
+	mode = Cvar_VariableIntegerValue( "r_renderScale" );
+	if ( mode == 2 || mode == 4 ) {
+		// (as the renderers place it)
+		if ( *scaleX < *scaleY ) {
+			*scaleX = *scaleY;
+			*biasX = ( width - cls.glconfig.vidWidth / *scaleX ) / 2;
+		} else {
+			*scaleY = *scaleX;
+			*biasY = ( height - cls.glconfig.vidHeight / *scaleY ) / 2;
+		}
+	}
+}
+
+
+/*
+=================
 CL_CursorPos
 
 trap_Cursor_Pos_ODFE: where the system's cursor is, in the screen's pixels

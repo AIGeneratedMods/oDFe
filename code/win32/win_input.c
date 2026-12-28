@@ -1325,35 +1325,34 @@ qboolean IN_PointerSetCursor( LPARAM lParam ) {
 
 
 // from the window's pixels to glconfig's, and back
-static void IN_PointerScale( float *sx, float *sy ) {
+static void IN_PointerScale( float *sx, float *sy, float *bx, float *by ) {
 	RECT r;
 
-	*sx = *sy = 1;
-	if ( GetClientRect( g_wv.hWnd, &r ) && r.right > 0 && r.bottom > 0 ) {
-		*sx = (float)cls.glconfig.vidWidth / r.right;
-		*sy = (float)cls.glconfig.vidHeight / r.bottom;
+	if ( !GetClientRect( g_wv.hWnd, &r ) ) {
+		r.right = r.bottom = 0;
 	}
+	CL_CursorScale( r.right, r.bottom, sx, sy, bx, by );
 }
 
 
 void IN_PointerPos( int *x, int *y ) {
 	POINT p;
-	float sx, sy;
+	float sx, sy, bx, by;
 
 	IN_PointerClient( &p );
-	IN_PointerScale( &sx, &sy );
-	*x = Com_Clamp( 0, cls.glconfig.vidWidth - 1, p.x * sx );
-	*y = Com_Clamp( 0, cls.glconfig.vidHeight - 1, p.y * sy );
+	IN_PointerScale( &sx, &sy, &bx, &by );
+	*x = Com_Clamp( 0, cls.glconfig.vidWidth - 1, ( p.x - bx ) * sx );
+	*y = Com_Clamp( 0, cls.glconfig.vidHeight - 1, ( p.y - by ) * sy );
 }
 
 
 void IN_PointerWarp( int x, int y ) {
 	POINT p;
-	float sx, sy;
+	float sx, sy, bx, by;
 
-	IN_PointerScale( &sx, &sy );
-	p.x = x / sx;
-	p.y = y / sy;
+	IN_PointerScale( &sx, &sy, &bx, &by );
+	p.x = x / sx + bx;
+	p.y = y / sy + by;
 	s_ptr.lastX = p.x;
 	s_ptr.lastY = p.y;
 	ClientToScreen( g_wv.hWnd, &p );

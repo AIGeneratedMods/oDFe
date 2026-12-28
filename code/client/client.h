@@ -502,6 +502,7 @@ const cursorImage_t *CL_CursorImage( qboolean console );
 void CL_CursorShow( vmIndex_t vm, qboolean on );
 void CL_CursorShutdown( vmIndex_t vm );
 int CL_PointerWanted( qboolean consoleFrees );
+void CL_CursorScale( int width, int height, float *scaleX, float *scaleY, float *biasX, float *biasY );
 int CL_CursorPos( int *xy );
 void CL_CursorWarp( int x, int y );
 
