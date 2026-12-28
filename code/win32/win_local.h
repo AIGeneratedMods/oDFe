@@ -103,6 +103,8 @@ const char *WtoA( const LPWSTR s );
 qboolean IN_MouseActive( void );
 void	IN_Win32MouseEvent( int mstate );
 void	IN_RawMouseEvent( LPARAM lParam );
+void	IN_PointerEvent( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam );	// the system's cursor (cl_cursor.c)
+qboolean IN_PointerSetCursor( LPARAM lParam );
 
 void	Sys_CreateConsole( const char *title, int xPos, int yPos, qboolean usePos );
 void	Sys_DestroyConsole( void );

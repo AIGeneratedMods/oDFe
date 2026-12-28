@@ -489,6 +489,175 @@ static void IN_DeactivateMouse( void )
 }
 
 
+/*
+============================================================
+
+THE SYSTEM'S CURSOR (cl_cursor.c)
+
+While CL_PointerWanted() the mouse is let go: the system moves and draws the
+cursor, SDL's events say where it is, and it is kept in the window only when
+that is the whole screen.
+
+============================================================
+*/
+
+static struct {
+	qboolean	on;
+	qboolean	console;		// over the console: its picture, no moves sent
+	qboolean	grabbed;
+	int			lastX, lastY;	// in glconfig's pixels
+	SDL_Cursor	*cursor;		// NULL: the arrow
+	SDL_Cursor	*conCursor;		// over the console
+	int			changes;		// of the pictures they were made from
+} ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
+
+
+static SDL_Cursor *IN_MakeCursor( const cursorImage_t *image )
+{
+	SDL_Surface *surface;
+	SDL_Cursor *cursor;
+
+	// rgba as bytes, whatever the order of an int's
+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+	surface = SDL_CreateRGBSurfaceFrom( image->rgba, image->width, image->height, 32, image->width * 4,
+		0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF );
+#else
+	surface = SDL_CreateRGBSurfaceFrom( image->rgba, image->width, image->height, 32, image->width * 4,
+		0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000 );
+#endif
+	if ( !surface )
+		return NULL;
+	cursor = SDL_CreateColorCursor( surface, image->hotX, image->hotY );
+	SDL_FreeSurface( surface );
+	return cursor;
+}
+
+
+static void IN_FreeCursor( void )
+{
+	if ( ptr.cursor )
+		SDL_FreeCursor( ptr.cursor );
+	if ( ptr.conCursor )
+		SDL_FreeCursor( ptr.conCursor );
+	ptr.cursor = ptr.conCursor = NULL;
+	ptr.changes = -1;
+}
+
+
+static void IN_SetPointerCursor( void )
+{
+	SDL_Cursor *cursor;
+
+	cursor = ptr.console ? ptr.conCursor : ptr.cursor;
+	SDL_SetCursor( cursor ? cursor : SDL_GetDefaultCursor() );
+}
+
+
+// from the window's points to glconfig's pixels (they differ on a high DPI screen)
+static void IN_PointerScale( float *sx, float *sy )
+{
+	int w, h;
+
+	*sx = *sy = 1;
+	SDL_GetWindowSize( SDL_window, &w, &h );
+	if ( w > 0 && h > 0 ) {
+		*sx = (float)glw_state.window_width / w;
+		*sy = (float)glw_state.window_height / h;
+	}
+}
+
+
+// mode: CL_PointerWanted's CURSOR_SHOWN or CURSOR_CONSOLE
+static void IN_PointerOn( int mode )
+{
+	const cursorImage_t *image, *console;
+	qboolean toConsole;
+	float sx, sy;
+	int x, y;
+
+	image = CL_CursorImage( qfalse );
+	console = CL_CursorImage( qtrue );
+	toConsole = ( mode == CURSOR_CONSOLE );
+	if ( ptr.changes != image->changes ) {
+		if ( ptr.on )
+			SDL_SetCursor( SDL_GetDefaultCursor() );
+		IN_FreeCursor();
+		ptr.cursor = image->width ? IN_MakeCursor( image ) : NULL;
+		ptr.conCursor = console->width ? IN_MakeCursor( console ) : NULL;
+		ptr.changes = image->changes;
+		if ( ptr.on )
+			IN_SetPointerCursor();
+	}
+	if ( ptr.on && ptr.console != toConsole ) {
+		ptr.console = toConsole;
+		SDL_GetMouseState( &x, &y );
+		IN_PointerScale( &sx, &sy );
+		ptr.lastX = x * sx;
+		ptr.lastY = y * sy;
+		IN_SetPointerCursor();
+	}
+	if ( ptr.on )
+		return;
+
+	ptr.on = qtrue;
+	ptr.console = toConsole;
+	SDL_SetRelativeMouseMode( SDL_FALSE );
+	SDL_ShowCursor( SDL_TRUE );
+	IN_SetPointerCursor();
+	if ( glw_state.isFullscreen ) {
+		SDL_SetWindowGrab( SDL_window, SDL_TRUE );
+		ptr.grabbed = qtrue;
+	}
+	SDL_GetMouseState( &x, &y );
+	IN_PointerScale( &sx, &sy );
+	ptr.lastX = x * sx;
+	ptr.lastY = y * sy;
+}
+
+
+static void IN_PointerOff( void )
+{
+	if ( !ptr.on )
+		return;
+	ptr.on = qfalse;
+	ptr.console = qfalse;
+	if ( ptr.grabbed ) {
+		SDL_SetWindowGrab( SDL_window, SDL_FALSE );
+		ptr.grabbed = qfalse;
+	}
+	SDL_SetCursor( SDL_GetDefaultCursor() );
+}
+
+
+qboolean IN_PointerActive( void )
+{
+	return ptr.on;
+}
+
+
+void IN_PointerPos( int *x, int *y )
+{
+	float sx, sy;
+	int wx, wy;
+
+	SDL_GetMouseState( &wx, &wy );
+	IN_PointerScale( &sx, &sy );
+	*x = Com_Clamp( 0, glw_state.window_width - 1, wx * sx );
+	*y = Com_Clamp( 0, glw_state.window_height - 1, wy * sy );
+}
+
+
+void IN_PointerWarp( int x, int y )
+{
+	float sx, sy;
+
+	IN_PointerScale( &sx, &sy );
+	ptr.lastX = x;
+	ptr.lastY = y;
+	SDL_WarpMouseInWindow( SDL_window, x / sx, y / sy );
+}
+
+
 #ifdef USE_JOYSTICK
 // We translate axes movement into keypresses
 static const int joy_keys[16] = {
@@ -1252,6 +1421,20 @@ void HandleEvents( void )
 						break;
 					Com_QueueEvent( in_eventTime, SE_MOUSE, e.motion.xrel, e.motion.yrel, 0, NULL );
 				}
+				else if( ptr.on && !ptr.console )
+				{
+					// the system's cursor: the move in glconfig's pixels
+					float sx, sy;
+					int x, y;
+
+					IN_PointerScale( &sx, &sy );
+					x = e.motion.x * sx;
+					y = e.motion.y * sy;
+					if( x != ptr.lastX || y != ptr.lastY )
+						Com_QueueEvent( in_eventTime, SE_MOUSE, x - ptr.lastX, y - ptr.lastY, 0, NULL );
+					ptr.lastX = x;
+					ptr.lastY = y;
+				}
 				break;
 
 			case SDL_MOUSEBUTTONDOWN:
@@ -1354,20 +1537,39 @@ IN_Frame
 */
 void IN_Frame( void )
 {
+	qboolean consoleFrees;
+	int pointer;
+
 #ifdef USE_JOYSTICK
 	IN_JoyMove();
 #endif
 
-	if ( Key_GetCatcher() & KEYCATCH_CONSOLE ) {
-		// temporarily deactivate if not in the game and
-		// running on the desktop with multimonitor configuration
-		if ( !glw_state.isFullscreen || glw_state.monitorCount > 1 ) {
-			IN_DeactivateMouse();
-			return;
-		}
+	if ( !gw_active ) {
+		IN_PointerOff();
+		IN_DeactivateMouse();
+		return;
 	}
 
-	if ( !gw_active || !mouse_focus || in_nograb->integer ) {
+	// the console lets the mouse go if not in the game and running on the desktop
+	// with multimonitor configuration
+	consoleFrees = !glw_state.isFullscreen || glw_state.monitorCount > 1;
+
+	// the system's cursor: the mouse is let go (it is not grabbed, so in_nograb has it
+	// too, and the cursor may leave the window); the console keeps it, as the game's
+	pointer = mouseAvailable ? CL_PointerWanted( consoleFrees ) : CURSOR_NONE;
+	if ( pointer != CURSOR_NONE ) {
+		IN_DeactivateMouse();
+		IN_PointerOn( pointer );
+		return;
+	}
+	IN_PointerOff();
+
+	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
+		IN_DeactivateMouse();
+		return;
+	}
+
+	if ( !mouse_focus || in_nograb->integer ) {
 		IN_DeactivateMouse();
 		return;
 	}
@@ -1490,6 +1692,8 @@ void IN_Shutdown( void )
 {
 	SDL_StopTextInput();
 
+	IN_PointerOff();
+	IN_FreeCursor();
 	IN_DeactivateMouse();
 
 	mouseAvailable = qfalse;

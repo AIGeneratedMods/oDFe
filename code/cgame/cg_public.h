@@ -195,6 +195,11 @@ typedef enum {
 	// by name: CL_GetValue)
 	CG_KEY_CHAREVENTS = 810,
 
+	// the OS cursor (cl_cursor.c), as the ui's: the picture is the ui's
+	CG_CURSOR_SHOW = 821,	// ( on ): the system's cursor while the cgame has the keys and the mouse
+	CG_CURSOR_POS,			// ( int xy[2] ): 1 and where it is, in glconfig's pixels; 0 while the cgame draws its own
+	CG_CURSOR_WARP,			// ( x, y ): it goes there
+
 } cgameImport_t;
 
 // the demo player's calls (cl_demo.c) are given the version the cgame was written for,

@@ -200,6 +200,7 @@ typedef struct {
 	// the controls
 	qboolean controls;		// the keys and the mouse are the player's
 	float cursorX, cursorY;
+	qboolean pointer;		// the system's cursor stands for it (cl_cursor.c)
 	qboolean dragging;
 	qhandle_t cursor, cursorBack;
 	int barY;				// df_demo_bar_y, within the screen
@@ -1942,6 +1943,36 @@ void CL_DemoKeyUp( int key ) {
 }
 
 
+// the system's cursor in place of the player's own (cl_cursor.c), while the controls
+// are shown and the right button does not scrub (that takes the moves themselves)
+qboolean CL_DemoPointer( void ) {
+	return dp.mode == DP_PLAY && dp.controls && !dp.scrub && !DP_CgameKeys();
+}
+
+
+// qtrue while the system's cursor is the player's: then the cursor is where it is. On
+// the first frame it shows, it is put where the player's cursor was
+static qboolean DP_Pointer( void ) {
+	const float xScale = cls.glconfig.vidWidth / 640.0f;
+	const float yScale = cls.glconfig.vidHeight / 480.0f;
+	int xy[2];
+
+	// (over the console too: the cursor stays the system's there)
+	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || !CL_DemoPointer() || !CL_CursorPos( xy ) ) {
+		dp.pointer = qfalse;
+		return qfalse;
+	}
+	if ( !dp.pointer ) {
+		dp.pointer = qtrue;
+		CL_CursorWarp( dp.cursorX * xScale, dp.cursorY * yScale );
+		return qtrue;
+	}
+	dp.cursorX = xy[0] / xScale;
+	dp.cursorY = xy[1] / yScale;
+	return qtrue;
+}
+
+
 // qtrue: the player had the mouse
 qboolean CL_DemoMouseEvent( int dx, int dy ) {
 	const float xScale = cls.glconfig.vidWidth / 640.0f;
@@ -1964,8 +1995,10 @@ qboolean CL_DemoMouseEvent( int dx, int dy ) {
 	if ( !dp.controls ) {
 		return qfalse;
 	}
-	dp.cursorX += dx / xScale;
-	dp.cursorY += dy / yScale;
+	if ( !DP_Pointer() ) {
+		dp.cursorX += dx / xScale;
+		dp.cursorY += dy / yScale;
+	}
 	if ( dp.cursorX < 0 ) {
 		dp.cursorX = 0;
 	} else if ( dp.cursorX > SCREEN_WIDTH ) {
@@ -1991,6 +2024,7 @@ void CL_DemoEventHandling( void ) {
 		DP_Scrub( qfalse );
 	}
 	dp.controls = qfalse;
+	dp.pointer = qfalse;
 	dp.dragging = qfalse;
 	dp.barUntil = 0;
 	Com_Memset( dp.keyDown, 0, sizeof( dp.keyDown ) );
@@ -2124,6 +2158,7 @@ void CL_DemoDraw( void ) {
 	char now[32], end[32], text[64];
 	float x, f;
 	int i;
+	qboolean pointer;
 
 	if ( dp.mode != DP_PLAY || !dp.haveBase ) {
 		return;
@@ -2176,10 +2211,14 @@ void CL_DemoDraw( void ) {
 	if ( Key_GetCatcher() & KEYCATCH_UI ) {
 		return;
 	}
+	pointer = DP_Pointer();
 	if ( DP_OverBar() ) {
 		DP_TimeText( text, sizeof( text ), DP_BarTime() - dp.firstTime, qtrue );
 		x = dp.cursorX - 4 * strlen( text );
 		DP_DrawString( x < 0 ? 0 : (int)x, dp.barY - 11, text, colorYellow, 8, 8 );
+	}
+	if ( pointer ) {
+		return;
 	}
 	re.SetColor( NULL );
 	SCR_DrawPic( dp.cursorX - 12, dp.cursorY - 16, 24, 32, dp.cursorBack );

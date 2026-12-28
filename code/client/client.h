@@ -478,9 +478,38 @@ qboolean CL_DemoCatching( void );
 qboolean CL_DemoKeyDown( int key );
 void CL_DemoKeyUp( int key );
 qboolean CL_DemoMouseEvent( int dx, int dy );
+qboolean CL_DemoPointer( void );
 void CL_DemoEventHandling( void );
 qboolean CL_DemoEscape( void );
 void CL_StopRecord_f( void );
+
+//
+// cl_cursor.c: the OS cursor for a mod's menus
+//
+typedef struct {
+	int		changes;		// one more at each new picture
+	int		width, height;	// 0: the system's arrow
+	int		hotX, hotY;
+	byte	*rgba;			// width * height * 4, rows from the top
+} cursorImage_t;
+
+#define CURSOR_NONE		0	// CL_PointerWanted: the mouse as it always was
+#define CURSOR_SHOWN	1	// the system's cursor, its moves and clicks to whoever has the mouse
+#define CURSOR_CONSOLE	2	// the system's cursor over the console (maybe smaller), nothing sent
+
+qboolean CL_CursorLoad( const char *back, const char *front, const float *tint, int size );
+const cursorImage_t *CL_CursorImage( qboolean console );
+void CL_CursorShow( vmIndex_t vm, qboolean on );
+void CL_CursorShutdown( vmIndex_t vm );
+int CL_PointerWanted( qboolean consoleFrees );
+int CL_CursorPos( int *xy );
+void CL_CursorWarp( int x, int y );
+
+// each system's input code (win_input.c, sdl_input.c): the mouse let go and the
+// system's cursor shown, while CL_PointerWanted()
+qboolean IN_PointerActive( void );
+void IN_PointerPos( int *x, int *y );		// in glconfig's pixels
+void IN_PointerWarp( int x, int y );
 
 void CL_InitDownloads( void );
 void CL_NextDownload( void );

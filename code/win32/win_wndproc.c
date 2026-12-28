@@ -562,7 +562,7 @@ LRESULT WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM  wParam, LPARAM lParam 
 		// Windows 98/Me, Windows NT 4.0 and later - uses WM_MOUSEWHEEL
 		// only relevant for non-DI input and when console is toggled in window mode
 		//   if console is toggled in window mode (KEYCATCH_CONSOLE) then mouse is released and DI doesn't see any mouse wheel
-		if ( in_mouse->integer == -1 || ((!glw_state.cdsFullscreen || glw_state.monitorCount > 1) && (Key_GetCatcher() & KEYCATCH_CONSOLE)) )
+		if ( in_mouse->integer == -1 || IN_PointerActive() || ((!glw_state.cdsFullscreen || glw_state.monitorCount > 1) && (Key_GetCatcher() & KEYCATCH_CONSOLE)) )
 		{
 			// 120 increments, might be 240 and multiples if wheel goes too fast
 			// NOTE Logitech: logitech drivers are screwed and send the message twice?
@@ -885,6 +885,25 @@ LRESULT WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM  wParam, LPARAM lParam 
 			int mstate = (wParam & (MK_LBUTTON|MK_RBUTTON)) + ((wParam & (MK_MBUTTON|MK_XBUTTON1|MK_XBUTTON2)) >> 2);
 			IN_Win32MouseEvent( mstate );
 			return 0;
+		}
+		if ( IN_PointerActive() ) {
+			IN_PointerEvent( hWnd, uMsg, wParam, lParam );
+			return 0;
+		}
+		break;
+
+	case WM_XBUTTONDOWN:
+	case WM_XBUTTONUP:
+		// (with the mouse caught, raw input has them)
+		if ( IN_PointerActive() ) {
+			IN_PointerEvent( hWnd, uMsg, wParam, lParam );
+			return TRUE;
+		}
+		break;
+
+	case WM_SETCURSOR:
+		if ( IN_PointerSetCursor( lParam ) ) {
+			return TRUE;
 		}
 		break;
 
