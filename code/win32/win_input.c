@@ -1089,11 +1089,285 @@ void IN_Startup( void ) {
 
 
 /*
+============================================================
+
+THE SYSTEM'S CURSOR (cl_cursor.c)
+
+While CL_PointerWanted() the mouse is let go: Windows moves and draws the
+cursor, the window's messages say where it is and what is pressed, and it is
+kept in the window only when that is the whole screen.
+
+============================================================
+*/
+
+static struct {
+	qboolean	on;
+	qboolean	console;		// over the console: its picture, nothing sent
+	qboolean	clipped;
+	int			lastX, lastY;	// in the window's pixels
+	HCURSOR		cursor;			// NULL: the arrow
+	HCURSOR		conCursor;		// over the console
+	int			changes;		// of the pictures they were made from
+} s_ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
+
+
+static HCURSOR IN_MakeCursor( const cursorImage_t *image ) {
+	BITMAPV5HEADER	bi;
+	ICONINFO		ii;
+	HBITMAP			color, mask;
+	HCURSOR			cursor;
+	HDC				dc;
+	byte			*bits, *zero;
+	const byte		*in;
+	int				i;
+
+	Com_Memset( &bi, 0, sizeof( bi ) );
+	bi.bV5Size = sizeof( bi );
+	bi.bV5Width = image->width;
+	bi.bV5Height = -image->height;		// rows from the top
+	bi.bV5Planes = 1;
+	bi.bV5BitCount = 32;
+	bi.bV5Compression = BI_BITFIELDS;
+	bi.bV5RedMask = 0x00FF0000;
+	bi.bV5GreenMask = 0x0000FF00;
+	bi.bV5BlueMask = 0x000000FF;
+	bi.bV5AlphaMask = 0xFF000000;
+
+	dc = GetDC( NULL );
+	color = CreateDIBSection( dc, (BITMAPINFO *)&bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0 );
+	ReleaseDC( NULL, dc );
+	if ( !color ) {
+		return NULL;
+	}
+	for ( i = 0, in = image->rgba; i < image->width * image->height; i++, in += 4, bits += 4 ) {
+		bits[0] = in[2];
+		bits[1] = in[1];
+		bits[2] = in[0];
+		bits[3] = in[3];
+	}
+
+	// (the alpha says what shows; the mask is there because Windows wants one)
+	zero = Z_Malloc( ( ( image->width + 15 ) / 16 ) * 2 * image->height );
+	mask = CreateBitmap( image->width, image->height, 1, 1, zero );
+	Z_Free( zero );
+
+	ii.fIcon = FALSE;
+	ii.xHotspot = image->hotX;
+	ii.yHotspot = image->hotY;
+	ii.hbmMask = mask;
+	ii.hbmColor = color;
+	cursor = (HCURSOR)CreateIconIndirect( &ii );
+	DeleteObject( color );
+	DeleteObject( mask );
+	return cursor;
+}
+
+
+static void IN_FreeCursor( void ) {
+	if ( s_ptr.cursor ) {
+		DestroyCursor( s_ptr.cursor );
+	}
+	if ( s_ptr.conCursor ) {
+		DestroyCursor( s_ptr.conCursor );
+	}
+	s_ptr.cursor = s_ptr.conCursor = NULL;
+	s_ptr.changes = -1;
+}
+
+
+static void IN_SetPointerCursor( void ) {
+	HCURSOR cursor;
+
+	cursor = s_ptr.console ? s_ptr.conCursor : s_ptr.cursor;
+	SetCursor( cursor ? cursor : LoadCursor( NULL, IDC_ARROW ) );
+}
+
+
+// where the cursor is in the window's pixels (outside it too)
+static void IN_PointerClient( POINT *p ) {
+	if ( !GetCursorPos( p ) ) {
+		p->x = p->y = 0;
+		return;
+	}
+	ScreenToClient( g_wv.hWnd, p );
+}
+
+
+// mode: CL_PointerWanted's CURSOR_SHOWN or CURSOR_CONSOLE
+static void IN_PointerOn( int mode ) {
+	const cursorImage_t *image, *console;
+	qboolean toConsole;
+	RECT r;
+	POINT p;
+
+	image = CL_CursorImage( qfalse );
+	console = CL_CursorImage( qtrue );
+	toConsole = ( mode == CURSOR_CONSOLE );
+	if ( s_ptr.changes != image->changes ) {
+		IN_FreeCursor();
+		s_ptr.cursor = image->width ? IN_MakeCursor( image ) : NULL;
+		s_ptr.conCursor = console->width ? IN_MakeCursor( console ) : NULL;
+		s_ptr.changes = image->changes;
+		if ( s_ptr.on ) {
+			IN_SetPointerCursor();
+		}
+	}
+	if ( s_ptr.on && s_ptr.console != toConsole ) {
+		s_ptr.console = toConsole;
+		if ( toConsole ) {
+			// the console takes no clicks: what is held is let go
+			if ( GetCapture() == g_wv.hWnd ) {
+				ReleaseCapture();
+			}
+			IN_Win32MouseEvent( 0 );
+		}
+		IN_PointerClient( &p );
+		s_ptr.lastX = p.x;
+		s_ptr.lastY = p.y;
+		IN_SetPointerCursor();
+	}
+	if ( s_ptr.on ) {
+		return;
+	}
+
+	s_ptr.on = qtrue;
+	s_ptr.console = toConsole;
+	s_wmv.oldButtonState = 0;
+	IN_PointerClient( &p );
+	s_ptr.lastX = p.x;
+	s_ptr.lastY = p.y;
+	if ( glw_state.cdsFullscreen ) {
+		IN_UpdateWindow( &r, qfalse );
+		ClipCursor( &r );
+		s_ptr.clipped = qtrue;
+	}
+	IN_SetPointerCursor();
+}
+
+
+static void IN_PointerOff( void ) {
+	if ( !s_ptr.on ) {
+		return;
+	}
+	s_ptr.on = qfalse;
+	s_ptr.console = qfalse;
+	if ( s_ptr.clipped ) {
+		ClipCursor( NULL );
+		s_ptr.clipped = qfalse;
+	}
+	if ( GetCapture() == g_wv.hWnd ) {
+		ReleaseCapture();
+	}
+	// what is held is let go
+	IN_Win32MouseEvent( 0 );
+	SetCursor( LoadCursor( NULL, IDC_ARROW ) );
+}
+
+
+qboolean IN_PointerActive( void ) {
+	return s_ptr.on;
+}
+
+
+// a mouse message while the cursor is the system's (win_wndproc.c)
+void IN_PointerEvent( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam ) {
+	int mstate, x, y;
+
+	if ( s_ptr.console ) {
+		return;		// the console takes neither moves nor clicks
+	}
+	x = (short)LOWORD( lParam );
+	y = (short)HIWORD( lParam );
+	if ( x != s_ptr.lastX || y != s_ptr.lastY ) {
+		Sys_QueEvent( g_wv.sysMsgTime, SE_MOUSE, x - s_ptr.lastX, y - s_ptr.lastY, 0, NULL );
+		s_ptr.lastX = x;
+		s_ptr.lastY = y;
+	}
+
+	// the buttons go by the message, not by wParam's MK_ flags: those are the thread's
+	// key state, which misses what raw input took (RIDEV_NOLEGACY sends no
+	// WM_*BUTTONUP), so a button let go in the game would still be held here and
+	// click the next menu by itself
+	mstate = s_wmv.oldButtonState;
+	switch ( msg ) {
+	case WM_LBUTTONDOWN: mstate |= 1; break;
+	case WM_LBUTTONUP: mstate &= ~1; break;
+	case WM_RBUTTONDOWN: mstate |= 2; break;
+	case WM_RBUTTONUP: mstate &= ~2; break;
+	case WM_MBUTTONDOWN: mstate |= 4; break;
+	case WM_MBUTTONUP: mstate &= ~4; break;
+	case WM_XBUTTONDOWN:
+		mstate |= ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON1 ) ? 8 : 0 ) | ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON2 ) ? 16 : 0 );
+		break;
+	case WM_XBUTTONUP:
+		mstate &= ~( ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON1 ) ? 8 : 0 ) | ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON2 ) ? 16 : 0 ) );
+		break;
+	}
+	IN_Win32MouseEvent( mstate );
+
+	// a button held: the window has the mouse until it is let go, outside it too
+	if ( mstate && GetCapture() != hWnd ) {
+		SetCapture( hWnd );
+	} else if ( !mstate && GetCapture() == hWnd ) {
+		ReleaseCapture();
+	}
+}
+
+
+// WM_SETCURSOR: the cursor over the window's inside is ours
+qboolean IN_PointerSetCursor( LPARAM lParam ) {
+	if ( !s_ptr.on || LOWORD( lParam ) != HTCLIENT ) {
+		return qfalse;
+	}
+	IN_SetPointerCursor();
+	return qtrue;
+}
+
+
+// from the window's pixels to glconfig's, and back
+static void IN_PointerScale( float *sx, float *sy, float *bx, float *by ) {
+	RECT r;
+
+	if ( !GetClientRect( g_wv.hWnd, &r ) ) {
+		r.right = r.bottom = 0;
+	}
+	CL_CursorScale( r.right, r.bottom, sx, sy, bx, by );
+}
+
+
+void IN_PointerPos( int *x, int *y ) {
+	POINT p;
+	float sx, sy, bx, by;
+
+	IN_PointerClient( &p );
+	IN_PointerScale( &sx, &sy, &bx, &by );
+	*x = Com_Clamp( 0, cls.glconfig.vidWidth - 1, ( p.x - bx ) * sx );
+	*y = Com_Clamp( 0, cls.glconfig.vidHeight - 1, ( p.y - by ) * sy );
+}
+
+
+void IN_PointerWarp( int x, int y ) {
+	POINT p;
+	float sx, sy, bx, by;
+
+	IN_PointerScale( &sx, &sy, &bx, &by );
+	p.x = x / sx + bx;
+	p.y = y / sy + by;
+	s_ptr.lastX = p.x;
+	s_ptr.lastY = p.y;
+	ClientToScreen( g_wv.hWnd, &p );
+	SetCursorPos( p.x, p.y );
+}
+
+
+/*
 ===========
 IN_Shutdown
 ===========
 */
 void IN_Shutdown( void ) {
+	IN_PointerOff();
+	IN_FreeCursor();
 	IN_DeactivateMouse();
 	IN_ShutdownDIMouse();
 #ifdef USE_MIDI
@@ -1189,6 +1463,9 @@ Called every frame, even if not generating commands
 ==================
 */
 void IN_Frame( void ) {
+	qboolean consoleFrees;
+	int pointer;
+
 	// post joystick events
 #ifdef USE_JOYSTICK
 	IN_JoyMove();
@@ -1198,18 +1475,35 @@ void IN_Frame( void ) {
 		return;
 	}
 
-	if ( Key_GetCatcher() & KEYCATCH_CONSOLE ) {
-		// temporarily deactivate if not in the game and
-		// running on the desktop with multimonitor configuration
-		if ( !glw_state.cdsFullscreen || glw_state.monitorCount > 1 ) {
-			IN_DeactivateMouse();
-			//WIN_EnableAltTab();
-			//WIN_DisableHook();
-			return;
-		}
+	if ( !gw_active || gw_minimized ) {
+		IN_PointerOff();
+		IN_DeactivateMouse();
+		return;
 	}
 
-	if ( !gw_active || gw_minimized || in_nograb->integer ) {
+	// the console lets the mouse go if not in the game and running on the desktop
+	// with multimonitor configuration
+	consoleFrees = !glw_state.cdsFullscreen || glw_state.monitorCount > 1;
+
+	// the system's cursor: the mouse is let go (it is not grabbed, so in_nograb has it
+	// too); the console keeps it, as the game's
+	pointer = CL_PointerWanted( consoleFrees );
+	if ( pointer != CURSOR_NONE ) {
+		IN_DeactivateMouse();
+		IN_PointerOn( pointer );
+		WIN_EnableHook();
+		return;
+	}
+	IN_PointerOff();
+
+	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
+		IN_DeactivateMouse();
+		//WIN_EnableAltTab();
+		//WIN_DisableHook();
+		return;
+	}
+
+	if ( in_nograb->integer ) {
 		IN_DeactivateMouse();
 		return;
 	}

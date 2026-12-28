@@ -2066,6 +2066,24 @@ void IN_Init( void )
 }
 
 
+// the system's cursor (cl_cursor.c): not here, the mods draw their own
+qboolean IN_PointerActive( void )
+{
+	return qfalse;
+}
+
+
+void IN_PointerPos( int *x, int *y )
+{
+	*x = *y = 0;
+}
+
+
+void IN_PointerWarp( int x, int y )
+{
+}
+
+
 void IN_Shutdown( void )
 {
 	mouse_avail = qfalse;

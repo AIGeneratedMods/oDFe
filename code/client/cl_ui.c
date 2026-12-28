@@ -776,6 +776,26 @@ static qboolean UI_GetValue( char* value, int valueSize, const char* key ) {
 		return qtrue;
 	}
 
+	if ( !Q_stricmp( key, "trap_Cursor_Image_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_CURSOR_IMAGE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Cursor_Show_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_CURSOR_SHOW );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Cursor_Pos_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_CURSOR_POS );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Cursor_Warp_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_CURSOR_WARP );
+		return qtrue;
+	}
+
 	return qfalse;
 }
 
@@ -1182,6 +1202,24 @@ static intptr_t CL_UISystemCalls( intptr_t *args ) {
 		VM_CHECKBOUNDS( uivm, args[1], args[2] );
 		return UI_GetValue( VMA(1), args[2], VMA(3) );
 
+	case UI_CURSOR_IMAGE:
+		if ( args[3] ) {
+			VM_CHECKBOUNDS( uivm, args[3], 4 * sizeof( float ) );
+		}
+		return CL_CursorLoad( VMA(1), VMA(2), VMA(3), args[4] );
+
+	case UI_CURSOR_SHOW:
+		CL_CursorShow( VM_UI, args[1] != 0 );
+		return 0;
+
+	case UI_CURSOR_POS:
+		VM_CHECKBOUNDS( uivm, args[1], 2 * sizeof( int ) );
+		return CL_CursorPos( VMA(1) );
+
+	case UI_CURSOR_WARP:
+		CL_CursorWarp( args[1], args[2] );
+		return 0;
+
 	default:
 		Com_Error( ERR_DROP, "Bad UI system trap: %ld", (long int) args[0] );
 
@@ -1223,6 +1261,7 @@ CL_ShutdownUI
 void CL_ShutdownUI( void ) {
 	Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_UI );
 	cls.uiStarted = qfalse;
+	CL_CursorShutdown( VM_UI );
 	if ( !uivm ) {
 		return;
 	}

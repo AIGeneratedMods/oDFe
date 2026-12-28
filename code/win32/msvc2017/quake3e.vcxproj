@@ -276,6 +276,7 @@
   <ItemGroup>
     <ClCompile Include="..\..\client\cl_avi.c" />
     <ClCompile Include="..\..\client\cl_cgame.c" />
+    <ClCompile Include="..\..\client\cl_cursor.c" />
     <ClCompile Include="..\..\client\cl_demo.c" />
     <ClCompile Include="..\..\client\cl_demostates.c" />
     <ClCompile Include="..\..\client\cl_cin.c" />

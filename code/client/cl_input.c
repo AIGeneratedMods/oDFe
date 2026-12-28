@@ -372,7 +372,11 @@ void CL_MouseEvent( int dx, int dy /*, int time*/ ) {
 	static float mouseMenuBuffer[2] = {0, 0};
 	float mdx, mdy;
 
-	if ( Key_GetCatcher() & KEYCATCH_UI ) {
+	if ( ( Key_GetCatcher() & KEYCATCH_UI ) && IN_PointerActive() ) {
+		// the system's cursor: the ui reads where it is (trap_Cursor_Pos_ODFE), the move
+		// says when to
+		VM_Call( uivm, 2, UI_MOUSE_EVENT, dx, dy );
+	} else if ( Key_GetCatcher() & KEYCATCH_UI ) {
 		mouseMenuBuffer[0] += m_menuSensitivity->value * dx;
 		mouseMenuBuffer[1] += m_menuSensitivity->value * dy;
 		mouseMenuBuffer[0] = modff(mouseMenuBuffer[0], &mdx);
