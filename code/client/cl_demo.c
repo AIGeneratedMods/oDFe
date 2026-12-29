@@ -142,7 +142,7 @@ typedef struct {
 
 	// df_demo_player 2: more is said
 	int check;
-	int backFrames, backCost;
+	int backFrames, backCost, backWorst;
 	int planStep, planPausedAt;
 	qhandle_t planPic;		// dp_plan's pic:
 	int frames;				// drawn since the player has the demo
@@ -1267,7 +1267,8 @@ void CL_DemoCGameShutdown( void ) {
 		}
 	}
 	if ( dp.check ) {
-		Com_Printf( "demo player: backwards: %i frames, %i ms spent going back\n", dp.backFrames, dp.backCost );
+		Com_Printf( "demo player: backwards: %i frames, %i ms spent going back, %i ms in the slowest\n",
+			dp.backFrames, dp.backCost, dp.backWorst );
 	}
 	if ( dp.seen && ( dp.check || df_demo_player->integer < 0 ) ) {
 		Com_Printf( "demo player: the cgame was given %i snapshots (%i) and %i commands (%i)\n",
@@ -1312,9 +1313,16 @@ open across a seek.
 */
 
 // how close together the states are made there: close just behind where a seek back goes,
-// for playing backwards from there on
+// for playing backwards from there on. Played backwards, every frame is such a seek and
+// makes only the one or two nearest behind it: the next frames need those, and all of two
+// seconds made in one frame are a frame the eye sees. (Twice the spacing, not once: a state
+// has to be that far from the one just passed too, which leaves a frame at slow speed no
+// snapshot to make it at, and the frames after it run the same long way again.)
 static int DP_Spacing( int time ) {
-	if ( dp.seeking && dp.fine && time <= dp.seekTarget && dp.seekTarget - time < DEMO_STATE_MSEC ) {
+	int behind;
+
+	behind = dp.quietSeek ? 2 * DEMO_FINE_MSEC : DEMO_STATE_MSEC;
+	if ( dp.seeking && dp.fine && time <= dp.seekTarget && dp.seekTarget - time < behind ) {
 		return DEMO_FINE_MSEC;
 	}
 	return DEMO_STATE_MSEC;
@@ -2345,7 +2353,11 @@ static void DP_Back( int ms ) {
 	if ( dp.seeking ) {
 		DP_SeekStep( 0 );
 	}
-	dp.backCost += Sys_Milliseconds() - start;
+	start = Sys_Milliseconds() - start;
+	dp.backCost += start;
+	if ( start > dp.backWorst ) {
+		dp.backWorst = start;
+	}
 	dp.backFrames++;
 	dp.quietSeek = qfalse;
 	dp.frac = frac;
