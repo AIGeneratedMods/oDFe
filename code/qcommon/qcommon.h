@@ -773,6 +773,12 @@ qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName );
 qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size );
 // the OS path of the first pk3 of the current game folder itself that holds qpath
 
+#define FS_UPDATE_LIST "mod_update.pending"
+// in a game folder: the files of a mod update (cl_update.c) waiting as <path>.update, a path a line, put in place at the next start
+
+qboolean FS_UpdatePathOK( const char *path );
+// a path (with '/') that stays below the folder it is taken from, of names a file can have everywhere
+
 int		FS_PakIndexForHandle( fileHandle_t f );
 
 // returns pak index or -1 if file is not in pak

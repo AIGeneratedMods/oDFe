@@ -23,18 +23,19 @@ A download is installed only if <asset>.sig of the release (128 hex digits) is a
 a config, or by the cgame of a server running console commands) cannot get anything installed that the key's owner did
 not sign, and an old signed release cannot be passed off as a new one.
 
-Engine: the key is ODFE_UPDATE_KEY (odfe_version.h). The release's zip for this build (UPD_ENGINE_ZIP, at its top or in
-the folder UPD_ENGINE_DIR) holds oDFe* executables; they replace the files of those names next to the running one, or are
-added, all or none, see Upd_InstallEngine().
+Engine: the key is ODFE_UPDATE_KEY (odfe_version.h). The files of the release's zip for this build (UPD_ENGINE_ZIP, at its
+top or in the folder UPD_ENGINE_DIR: the executables, and a library they need) replace those of their names next to the
+running one, or are added, all or none, see Upd_InstallEngine().
 
 Mod: a mod that wants updates says so in mod_update.txt in a pk3 of its own folder (not of a base game under it):
 	version 1.93.00
 	repo AIGeneratedMods/DefragSource
 	asset defrag_%s.zip			(%s: the release's version)
 	key <64 hex digits>
-The asset is a pk3, or a zip whose pk3s at its top or in <mod folder>/ are taken. Those that differ from the installed
-ones are written as <name>.pk3.update next to the pk3 that has mod_update.txt, and files.c puts them in place at the next
-start, before any pk3 is opened. Nothing but pk3s is ever written for a mod.
+The asset is a pk3, or a zip that goes in as a player would unpack it: its files in <mod folder>/ (or all of them, when
+it has no such folder) to the same places below the folder of the pk3 that has mod_update.txt. Those that are new or
+differ are written as <path>.update beside their place and listed in FS_UPDATE_LIST; files.c puts them in place at the
+next start, before any pk3 is opened, see Upd_InstallMod().
 */
 
 #include "client.h"
@@ -927,21 +928,21 @@ static qboolean Upd_ZipFiles( unzFile zip, const char *folder, qboolean ( *want 
 			continue;
 		}
 		name = path + folderLen;
-		if ( strchr( name, '/' ) || !Upd_SafeName( name, MAX_QPATH - 8 ) || !want( name ) ) {
+		if ( !*name || strchr( name, '/' ) || !Upd_SafeName( name, MAX_QPATH - 8 ) || !want( name ) ) {
 			continue;
 		}
-		if ( *count == UPD_MAX_FILES || info.uncompressed_size < 4 || info.uncompressed_size > UPD_FILE_MAX ) {
+		if ( *count == UPD_MAX_FILES || info.uncompressed_size > UPD_FILE_MAX ) {
 			*err = "unexpected content of the zip";
 			break;
 		}
 		f = &files[*count];
-		if ( !( f->data = malloc( info.uncompressed_size ) ) ) {
+		if ( !( f->data = malloc( info.uncompressed_size + 1 ) ) ) {
 			*err = "out of memory";
 			break;
 		}
 		( *count )++;
 		if ( unzOpenCurrentFile( zip ) == UNZ_OK ) {
-			n = unzReadCurrentFile( zip, f->data, info.uncompressed_size );
+			n = info.uncompressed_size ? unzReadCurrentFile( zip, f->data, info.uncompressed_size ) : 0;
 			unzCloseCurrentFile( zip );
 		}
 		Q_strncpyz( f->name, name, sizeof( f->name ) );
@@ -988,31 +989,41 @@ static void Upd_ExePath( char *out, int size, const char *name, const char *ext 
 }
 
 
+// the files an engine update moved aside as <name>.old, a name a line, for Upd_CleanupEngine()
+#define UPD_ENGINE_OLD_LIST		"oDFe-update.old"
+
 #ifdef UPD_ENGINE_ZIP
+// any file of the release, but not one of the names the update itself uses beside it
 static qboolean Upd_EngineFile( const char *name )
 {
-	return !Q_stricmpn( name, "oDFe", 4 );
+	const char *ext = COM_GetExtension( name );
+
+	return Q_stricmp( ext, "old" ) && Q_stricmp( ext, "new" ) && Q_stricmp( ext, "tmp" ) && Q_stricmp( name, UPD_ENGINE_OLD_LIST )
+		&& Q_stricmp( name, "oDFe-update.zip" );
 }
 
 
+#ifndef _WIN32
+// a program or a library for this system: made executable
 static qboolean Upd_IsExecutable( const byte *data, int len )
 {
-#ifdef _WIN32
-	return len >= 2 && data[0] == 'M' && data[1] == 'Z';
-#elif defined( __APPLE__ )
+#if defined( __APPLE__ )
 	return len >= 4 && ( !memcmp( data, "\xcf\xfa\xed\xfe", 4 ) || !memcmp( data, "\xca\xfe\xba\xbe", 4 ) );
 #else
 	return len >= 4 && !memcmp( data, "\x7f" "ELF", 4 );
 #endif
 }
+#endif
 
 
 #endif
 
 
 /*
-A running executable cannot be overwritten on Windows but it can be renamed: each old file becomes <name>.old (removed at
-a later start), the new one takes its name. If one of them fails, all go back to how they were.
+Every file of the release for this build (UPD_ENGINE_DIR of UPD_ENGINE_ZIP, not its folders) goes next to the running
+executable, as unpacking it there would; it has to hold an oDFe file. A running executable cannot be overwritten on
+Windows but it can be renamed: each old file becomes <name>.old (UPD_ENGINE_OLD_LIST names them, removed at a later
+start), the new one takes its name. If one of them fails, all go back to how they were.
 */
 static const char *Upd_InstallEngine( updJob_t *u )
 {
@@ -1037,22 +1048,23 @@ static const char *Upd_InstallEngine( updJob_t *u )
 	if ( err ) {
 		return err;
 	}
-	if ( !count ) {
+	for ( i = 0; i < count && Q_stricmpn( files[i].name, "oDFe", 4 ); i++ ) {
+	}
+	if ( i == count ) {
+		Upd_FreeFiles( files, count );
 		return "the release has no oDFe files for this system";
 	}
 
 	// every file is written as <name>.new first
 	for ( i = 0; i < count && !err; i++ ) {
-		if ( !Upd_IsExecutable( files[i].data, files[i].len ) ) {
-			err = "the zip holds a file that is not an executable";
-			break;
-		}
 		Upd_ExePath( nw, sizeof( nw ), files[i].name, ".new" );
 		if ( !Upd_WriteFile( nw, files[i].data, files[i].len ) ) {
 			err = "cannot write next to the executable (is the folder writable?)";
 		}
 #ifndef _WIN32
-		chmod( nw, 0755 );
+		else if ( Upd_IsExecutable( files[i].data, files[i].len ) ) {
+			chmod( nw, 0755 );
+		}
 #endif
 	}
 
@@ -1089,6 +1101,18 @@ static const char *Upd_InstallEngine( updJob_t *u )
 			Upd_ExePath( nw, sizeof( nw ), files[i].name, ".new" );
 			remove( nw );
 		}
+	} else {
+		// what moved aside, for Upd_CleanupEngine(): added to what an earlier update may have left
+		FILE *f;
+		Upd_ExePath( path, sizeof( path ), UPD_ENGINE_OLD_LIST, "" );
+		if ( ( f = Sys_FOpen( path, "ab" ) ) != NULL ) {
+			for ( i = 0; i < count; i++ ) {
+				if ( hadOld[i] ) {
+					fprintf( f, "%s\n", files[i].name );
+				}
+			}
+			fclose( f );
+		}
 	}
 	Upd_FreeFiles( files, count );
 	return err;
@@ -1113,6 +1137,43 @@ static void Upd_CleanupEngine( void )
 		}
 		if ( list ) {
 			Sys_FreeFileList( list );
+		}
+	}
+
+	// the other files an update moved aside: kept listed until each could go
+	{
+		char text[4096], *line, *end, keep[4096];
+		size_t n = 0, kept = 0;
+		FILE *f;
+
+		Upd_ExePath( path, sizeof( path ), UPD_ENGINE_OLD_LIST, "" );
+		if ( ( f = Sys_FOpen( path, "rb" ) ) == NULL ) {
+			return;
+		}
+		n = fread( text, 1, sizeof( text ) - 1, f );
+		fclose( f );
+		text[n] = '\0';
+		keep[0] = '\0';
+		for ( line = text; *line; line = end ) {
+			char old[MAX_OSPATH];
+			end = line + strcspn( line, "\r\n" );
+			if ( *end ) {
+				*end++ = '\0';
+			}
+			if ( !*line || !Upd_SafeName( line, MAX_QPATH ) ) {
+				continue;
+			}
+			Upd_ExePath( old, sizeof( old ), line, ".old" );
+			errno = 0;
+			if ( remove( old ) && errno != ENOENT && kept + strlen( line ) + 2 < sizeof( keep ) ) {
+				Q_strcat( keep, sizeof( keep ), va( "%s\n", line ) );	// still in use
+				kept += strlen( line ) + 1;
+			}
+		}
+		if ( kept ) {
+			Upd_WriteFile( path, keep, kept );
+		} else {
+			remove( path );
 		}
 	}
 }
@@ -1202,14 +1263,8 @@ static const char *Upd_PrepareMod( updJob_t *u )
 }
 
 
-static qboolean Upd_ModFile( const char *name )
-{
-	return !Q_stricmp( COM_GetExtension( name ), "pk3" );
-}
-
-
-// the installed file of that name has the same bytes
-static qboolean Upd_SameFile( const char *path, const updFile_t *f )
+// the installed file has these bytes
+static qboolean Upd_SameFile( const char *path, const byte *data, int len )
 {
 	byte buf[65536];
 	unsigned long crc = 0;
@@ -1224,84 +1279,214 @@ static qboolean Upd_SameFile( const char *path, const updFile_t *f )
 		total += n;
 	}
 	fclose( fp );
-	return total == ( size_t )f->len && crc == Upd_Crc32( 0, f->data, f->len );
+	return total == ( size_t )len && crc == Upd_Crc32( 0, data, len );
 }
 
 
+typedef struct {
+	char	dir[MAX_OSPATH];	// the mod's folder
+	char	*list;				// what is waiting, a path a line (FS_UPDATE_LIST)
+	size_t	listLen, listSize;
+	int		written;
+} updModStage_t;
+
+// <dir>/<rel> with the separators of the system, its folders made if asked; room is left for ".update"
+static qboolean Upd_ModPath( char *out, int size, const char *dir, const char *rel, qboolean makeFolders )
+{
+	char *s;
+
+	if ( strlen( dir ) + 1 + strlen( rel ) + 8 >= ( size_t )size ) {
+		return qfalse;
+	}
+	Com_sprintf( out, size, "%s%c%s", dir, PATH_SEP, rel );
+	for ( s = out + strlen( dir ) + 1; *s; s++ ) {
+		if ( *s == '/' ) {
+			if ( makeFolders ) {
+				*s = '\0';
+				Sys_Mkdir( out );
+			}
+			*s = PATH_SEP;
+		}
+	}
+	return qtrue;
+}
+
+// a file of the release: written as <path>.update unless the installed one has its bytes
+static const char *Upd_Stage( updModStage_t *st, const char *rel, const byte *data, int len )
+{
+	char path[MAX_OSPATH];
+	size_t need = strlen( rel ) + 1;
+
+	if ( !Q_stricmp( COM_GetExtension( rel ), "pk3" ) && ( len < 4 || memcmp( data, "PK\x03\x04", 4 ) ) ) {
+		return "the release holds a pk3 that is not one";
+	}
+	if ( !Upd_ModPath( path, sizeof( path ), st->dir, rel, qtrue ) ) {
+		return "a file of the release has too long a path";
+	}
+	if ( Upd_SameFile( path, data, len ) ) {
+		return NULL;
+	}
+	if ( st->listLen + need + 1 > st->listSize ) {
+		size_t size = ( st->listSize + need ) * 2 + 4096;
+		char *list = realloc( st->list, size );
+		if ( !list ) {
+			return "out of memory";
+		}
+		st->list = list;
+		st->listSize = size;
+	}
+	Q_strcat( path, sizeof( path ), ".update" );
+	if ( !Upd_WriteFile( path, data, len ) ) {
+		return "cannot write to the mod's folder (is it writable?)";
+	}
+	memcpy( st->list + st->listLen, rel, need - 1 );
+	st->listLen += need;
+	st->list[st->listLen - 1] = '\n';
+	st->list[st->listLen] = '\0';
+	st->written++;
+	return NULL;
+}
+
+// some file of the zip is below folder (a prefix ending in '/')
+static qboolean Upd_ZipHasFolder( unzFile zip, const char *folder )
+{
+	int rc, len = (int)strlen( folder );
+
+	for ( rc = unzGoToFirstFile( zip ); rc == UNZ_OK; rc = unzGoToNextFile( zip ) ) {
+		char path[256], *s;
+		unz_file_info info;
+
+		if ( unzGetCurrentFileInfo( zip, &info, path, sizeof( path ), NULL, 0, NULL, 0 ) != UNZ_OK || info.size_filename >= sizeof( path ) ) {
+			continue;
+		}
+		for ( s = path; *s; s++ ) {
+			if ( *s == '\\' ) {
+				*s = '/';
+			}
+		}
+		if ( !Q_stricmpn( path, folder, len ) && path[len] ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+// every file of the zip below prefix ("" = all) to the same place below the mod's folder
+static const char *Upd_StageZip( updModStage_t *st, unzFile zip, const char *prefix )
+{
+	int rc, prefixLen = (int)strlen( prefix ), skipped = 0;
+	const char *err = NULL;
+
+	for ( rc = unzGoToFirstFile( zip ); rc == UNZ_OK && !err; rc = unzGoToNextFile( zip ) ) {
+		unz_file_info info;
+		char path[256], *rel, *s;
+		byte *data;
+		int n = -1;
+
+		if ( unzGetCurrentFileInfo( zip, &info, path, sizeof( path ), NULL, 0, NULL, 0 ) != UNZ_OK ) {
+			return "damaged zip";
+		}
+		if ( info.size_filename >= sizeof( path ) ) {
+			skipped++;
+			continue;
+		}
+		for ( s = path; *s; s++ ) {
+			if ( *s == '\\' ) {
+				*s = '/';
+			}
+		}
+		if ( Q_stricmpn( path, prefix, prefixLen ) ) {
+			skipped++;		// outside the mod's folder
+			continue;
+		}
+		rel = path + prefixLen;
+		if ( !*rel || rel[strlen( rel ) - 1] == '/' ) {
+			continue;		// a folder
+		}
+		if ( !FS_UpdatePathOK( rel ) || !Q_stricmp( rel, FS_UPDATE_LIST ) ) {
+			skipped++;
+			continue;
+		}
+		if ( info.uncompressed_size > UPD_FILE_MAX ) {
+			return "unexpected content of the zip";
+		}
+		if ( !( data = malloc( info.uncompressed_size + 1 ) ) ) {
+			return "out of memory";
+		}
+		if ( unzOpenCurrentFile( zip ) == UNZ_OK ) {
+			n = info.uncompressed_size ? unzReadCurrentFile( zip, data, info.uncompressed_size ) : 0;
+			unzCloseCurrentFile( zip );
+		}
+		if ( n != ( int )info.uncompressed_size || Upd_Crc32( 0, data, n ) != ( info.crc & 0xFFFFFFFFul ) ) {
+			err = "damaged zip";
+		} else {
+			err = Upd_Stage( st, rel, data, n );
+		}
+		free( data );
+	}
+	if ( skipped ) {
+		Com_Printf( "mod update: %i files of the release are not for the mod's folder, left out\n", skipped );
+	}
+	return err;
+}
+
+
+/*
+The release goes in as a player would unpack it: every file of the zip (those in <mod folder>/ when it has that folder,
+all of them when not) to the same place below the mod's folder, pk3s and everything else. A pk3 release is that one
+file. What is new or differs is written as <path>.update beside its place, and FS_UPDATE_LIST names them: files.c puts
+them in place at the next start, before any pk3 is opened (FS_ApplyPendingUpdates).
+*/
 static const char *Upd_InstallMod( updJob_t *u )
 {
-	updFile_t files[UPD_MAX_FILES];
-	char dir[MAX_OSPATH], path[MAX_OSPATH], folder[MAX_OSPATH + 1];
+	updModStage_t st;
+	char path[MAX_OSPATH], folder[MAX_OSPATH + 1];
 	const char *err = NULL;
-	int count = 0, written = 0, i;
-	qboolean owned;
 
 	if ( Q_stricmp( u->gameDir, FS_GetCurrentGameDir() ) ) {
 		return "another mod runs now, check again";
 	}
-	Upd_Folder( dir, sizeof( dir ), u->pakPath );
+	Com_Memset( &st, 0, sizeof( st ) );
+	Upd_Folder( st.dir, sizeof( st.dir ), u->pakPath );
 
-	owned = Q_stricmp( COM_GetExtension( u->asset ), "pk3" ) != 0;
-	if ( !owned ) {
-		count = 1;
-		Q_strncpyz( files[0].name, u->asset, sizeof( files[0].name ) );
-		files[0].data = u->buf;
-		files[0].len = ( int )u->len;
+	if ( !Q_stricmp( COM_GetExtension( u->asset ), "pk3" ) ) {
+		err = Upd_Stage( &st, u->asset, u->buf, ( int )u->len );
 	} else {
 		unzFile zip;
 
-		Com_sprintf( path, sizeof( path ), "%s%cmod_update.zip", dir, PATH_SEP );
+		Com_sprintf( path, sizeof( path ), "%s%cmod_update.zip", st.dir, PATH_SEP );
 		zip = Upd_OpenZip( path, u->buf, u->len );
 		if ( !zip ) {
 			return "cannot write to the mod's folder (is it writable?)";
 		}
-		// at the top, and in <mod folder>/ (a zip to unpack in the game's folder)
 		Com_sprintf( folder, sizeof( folder ), "%s/", u->gameDir );
-		if ( Upd_ZipFiles( zip, "", Upd_ModFile, files, &count, &err ) ) {
-			if ( !Upd_ZipFiles( zip, folder, Upd_ModFile, files, &count, &err ) ) {
-				Upd_FreeFiles( files, count );
-			}
-		}
+		err = Upd_StageZip( &st, zip, Upd_ZipHasFolder( zip, folder ) ? folder : "" );
 		unzClose( zip );
 		remove( path );
-		if ( err ) {
-			return err;
-		}
 	}
 
-	for ( i = 0; i < count && !err; i++ ) {
-		if ( files[i].len < 4 || memcmp( files[i].data, "PK\x03\x04", 4 ) ) {
-			err = "the release holds a pk3 that is not one";
-			break;
-		}
-		Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, files[i].name );
-		if ( Upd_SameFile( path, &files[i] ) ) {
-			continue;
-		}
-		Q_strcat( path, sizeof( path ), ".update" );
-		if ( !Upd_WriteFile( path, files[i].data, files[i].len ) ) {
-			err = "cannot write to the mod's folder (is it writable?)";
-			break;
-		}
-		files[i].len = -1;	// written
-		written++;
-	}
-	if ( !err && !written ) {
+	if ( !err && !st.written ) {
 		err = "the release has nothing that differs from what is installed";
 	}
-	if ( err ) {
-		for ( i = 0; i < count; i++ ) {
-			if ( files[i].len < 0 ) {
-				Com_sprintf( path, sizeof( path ), "%s%c%s.update", dir, PATH_SEP, files[i].name );
+	if ( !err ) {
+		Com_sprintf( path, sizeof( path ), "%s%c%s", st.dir, PATH_SEP, FS_UPDATE_LIST );
+		if ( !Upd_WriteFile( path, st.list, st.listLen ) ) {
+			err = "cannot write to the mod's folder (is it writable?)";
+		}
+	}
+	if ( err && st.list ) {
+		char *line, *end;
+		for ( line = st.list; ( end = strchr( line, '\n' ) ) != NULL; line = end + 1 ) {
+			*end = '\0';
+			if ( Upd_ModPath( path, sizeof( path ), st.dir, line, qfalse ) ) {
+				Q_strcat( path, sizeof( path ), ".update" );
 				remove( path );
 			}
 		}
-	} else {
-		Com_Printf( "mod update: %i pk3 waiting in %s for the next start\n", written, dir );
+	} else if ( !err ) {
+		Com_Printf( "mod update: %i files waiting in %s for the next start\n", st.written, st.dir );
 	}
-	if ( owned ) {
-		Upd_FreeFiles( files, count );
-	}
+	free( st.list );
 	return err;
 }
 

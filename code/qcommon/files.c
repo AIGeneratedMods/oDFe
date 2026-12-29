@@ -4907,39 +4907,104 @@ qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size ) {
 
 /*
 ================
-FS_ApplyUpdatesIn
+FS_UpdatePathOK
 
-A mod update (cl_update.c) leaves its pk3s as <name>.pk3.update next to the ones they replace; they take their place
-here, before the pk3s are opened (an open one cannot be replaced on Windows). All of a folder's or none: the files of
-the installed version step aside as .old first, and come back if one of them cannot (another copy of the game, or a
-server, still has it open); then it is tried again at the next start.
+A path of a mod update: parts with '/' between, none empty, "." or "..", or ending in a dot or a space (Windows drops
+those), no drive, no backslash, nothing a Windows name cannot have.
 ================
 */
-#define MAX_PENDING_UPDATES 64
+qboolean FS_UpdatePathOK( const char *path ) {
+	const char *s, *part = path;
+	int len;
 
-static void FS_ApplyUpdatesIn( const char *base, const char *game ) {
-	char	dir[MAX_OSPATH], from[MAX_OSPATH], to[MAX_OSPATH], old[MAX_OSPATH];
-	char	names[MAX_PENDING_UPDATES][MAX_QPATH];
-	qboolean stepped[MAX_PENDING_UPDATES];
-	char	**list;
-	int		i, n = 0, count = 0;
-	qboolean failed = qfalse;
-
-	Q_strncpyz( dir, FS_BuildOSPath( base, game, NULL ), sizeof( dir ) );
-	list = Sys_ListFiles( dir, ".update", NULL, &n, qfalse );
-	for ( i = 0; i < n && count < MAX_PENDING_UPDATES; i++ ) {
-		int len = (int)strlen( list[i] ) - 7;	// without ".update"
-		if ( len > 4 && len < MAX_QPATH && !Q_stricmpn( list[i] + len - 4, ".pk3", 4 ) ) {
-			Q_strncpyz( names[count++], list[i], len + 1 );
+	if ( !*path || strlen( path ) >= MAX_OSPATH / 2 ) {
+		return qfalse;
+	}
+	for ( s = path; ; s++ ) {
+		if ( *s == '/' || *s == '\0' ) {
+			len = (int)( s - part );
+			if ( len == 0 || ( len == 1 && part[0] == '.' ) || ( len == 2 && part[0] == '.' && part[1] == '.' ) ) {
+				return qfalse;
+			}
+			if ( part[len - 1] == '.' || part[len - 1] == ' ' ) {
+				return qfalse;
+			}
+			if ( *s == '\0' ) {
+				return qtrue;
+			}
+			part = s + 1;
+		} else if ( (unsigned char)*s < ' ' || strchr( "\\:*?\"<>|", *s ) ) {
+			return qfalse;
 		}
 	}
-	if ( list ) {
-		Sys_FreeFileList( list );
+}
+
+
+/*
+================
+FS_ApplyUpdatesIn
+
+A mod update (cl_update.c) leaves its files as <path>.update beside their places, listed in FS_UPDATE_LIST; they take
+their places here, before the pk3s are opened (an open one cannot be replaced on Windows). All of them or none: the
+installed files step aside as .old first, and come back if one cannot (another copy of the game, or a server, still has
+it open); then it is tried again at the next start.
+================
+*/
+#define MAX_PENDING_UPDATES 8192
+
+static void FS_UpdatePlace( char *to, int size, const char *dir, const char *path, const char *suffix ) {
+	Com_sprintf( to, size, "%s%c%s%s", dir, PATH_SEP, path, suffix );
+	FS_ReplaceSeparators( to );
+}
+
+static void FS_ApplyUpdatesIn( const char *base, const char *game ) {
+	char		dir[MAX_OSPATH], listPath[MAX_OSPATH], to[MAX_OSPATH], from[MAX_OSPATH], old[MAX_OSPATH];
+	char		*text, *line, *end, **paths;
+	byte		*stepped;	// 1: the installed file is .old now
+	fileOffset_t size;
+	fileTime_t	mtime, ctime;
+	int			i, count = 0, installed = 0;
+	long		len;
+	qboolean	failed = qfalse;
+	FILE		*f;
+
+	Q_strncpyz( dir, FS_BuildOSPath( base, game, NULL ), sizeof( dir ) );
+	FS_UpdatePlace( listPath, sizeof( listPath ), dir, FS_UPDATE_LIST, "" );
+	f = Sys_FOpen( listPath, "rb" );
+	if ( !f ) {
+		return;
+	}
+	fseek( f, 0, SEEK_END );
+	len = ftell( f );
+	fseek( f, 0, SEEK_SET );
+	if ( len <= 0 || len > MAX_PENDING_UPDATES * MAX_OSPATH ) {
+		fclose( f );
+		remove( listPath );
+		return;
+	}
+	text = Z_Malloc( len + 1 );
+	paths = Z_Malloc( MAX_PENDING_UPDATES * sizeof( *paths ) );
+	stepped = Z_Malloc( MAX_PENDING_UPDATES );
+	len = (long)fread( text, 1, len, f );
+	fclose( f );
+	text[len] = '\0';
+
+	for ( line = text; *line && count < MAX_PENDING_UPDATES; line = end ) {
+		end = line + strcspn( line, "\r\n" );
+		if ( *end ) {
+			*end++ = '\0';
+		}
+		if ( FS_UpdatePathOK( line ) && Q_stricmp( line, FS_UPDATE_LIST ) ) {
+			FS_UpdatePlace( from, sizeof( from ), dir, line, ".update" );
+			if ( Sys_GetFileStats( from, &size, &mtime, &ctime ) ) {
+				paths[count++] = line;
+			}
+		}
 	}
 
 	for ( i = 0; i < count && !failed; i++ ) {
-		Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
-		Com_sprintf( old, sizeof( old ), "%s.old", to );
+		FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
+		FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
 		remove( old );
 		errno = 0;
 		stepped[i] = rename( to, old ) == 0;
@@ -4951,28 +5016,32 @@ static void FS_ApplyUpdatesIn( const char *base, const char *game ) {
 	if ( failed ) {
 		while ( i-- > 0 ) {
 			if ( stepped[i] ) {
-				Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
-				Com_sprintf( old, sizeof( old ), "%s.old", to );
+				FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
+				FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
 				rename( old, to );
 			}
 		}
-		return;
-	}
-
-	for ( i = 0; i < count; i++ ) {
-		Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
-		Com_sprintf( from, sizeof( from ), "%s.update", to );
-		Com_sprintf( old, sizeof( old ), "%s.old", to );
-		if ( rename( from, to ) ) {
-			Com_Printf( S_COLOR_RED "mod update: cannot put %s in place\n", to );
-			if ( stepped[i] ) {
-				rename( old, to );
+	} else {
+		for ( i = 0; i < count; i++ ) {
+			FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
+			FS_UpdatePlace( from, sizeof( from ), dir, paths[i], ".update" );
+			FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
+			if ( rename( from, to ) ) {
+				Com_Printf( S_COLOR_RED "mod update: cannot put %s in place\n", to );
+				if ( stepped[i] ) {
+					rename( old, to );
+				}
+				continue;
 			}
-			continue;
+			remove( old );
+			installed++;
 		}
-		remove( old );
-		Com_Printf( "mod update installed: %s\n", to );
+		remove( listPath );
+		Com_Printf( "mod update: %i files installed in %s\n", installed, dir );
 	}
+	Z_Free( stepped );
+	Z_Free( paths );
+	Z_Free( text );
 }
 
 
