@@ -485,8 +485,8 @@ int CL_CursorPos( int *xy ) {
 }
 
 
-// trap_Cursor_Warp_ODFE: the system's cursor to there, in the screen's pixels. While it is
-// hidden for a while: there it comes back
+// trap_Cursor_Warp_ODFE: the system's cursor to there, in the screen's pixels. If it does
+// not show: there it comes, if that is with the next frame or it is hidden for a while
 void CL_CursorWarp( int x, int y ) {
 	IN_PointerWarp( x, y );
 }

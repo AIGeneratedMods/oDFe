@@ -1108,8 +1108,8 @@ static struct {
 	HCURSOR		cursor;			// NULL: the arrow
 	HCURSOR		conCursor;		// over the console
 	int			changes;		// of the pictures they were made from
-	qboolean	hidden;			// CURSOR_HIDDEN: it comes back at back
-	POINT		back;
+	qboolean	placed;			// it shows at place: where it was hidden, or a warp since
+	POINT		place;
 } s_ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
 
 
@@ -1236,9 +1236,9 @@ static void IN_PointerOn( int mode ) {
 	s_ptr.on = qtrue;
 	s_ptr.console = toConsole;
 	s_wmv.oldButtonState = 0;
-	if ( s_ptr.hidden ) {
-		s_ptr.hidden = qfalse;
-		SetCursorPos( s_ptr.back.x, s_ptr.back.y );
+	if ( s_ptr.placed ) {
+		s_ptr.placed = qfalse;
+		SetCursorPos( s_ptr.place.x, s_ptr.place.y );
 	}
 	// the buttons come from the window's messages now: what is held is let go
 	for ( i = K_MOUSE1; i <= K_MOUSE5; i++ ) {
@@ -1263,7 +1263,7 @@ static void IN_PointerOff( qboolean hide ) {
 	int held;
 
 	if ( !hide ) {
-		s_ptr.hidden = qfalse;
+		s_ptr.placed = qfalse;
 	}
 	if ( !s_ptr.on ) {
 		return;
@@ -1278,7 +1278,7 @@ static void IN_PointerOff( qboolean hide ) {
 		ReleaseCapture();
 	}
 	if ( hide ) {
-		s_ptr.hidden = GetCursorPos( &s_ptr.back );
+		s_ptr.placed = GetCursorPos( &s_ptr.place );
 		return;
 	}
 	// what is held is let go; the window's next message still has it down, which is no
@@ -1380,10 +1380,9 @@ void IN_PointerWarp( int x, int y ) {
 	p.x = x / sx + bx;
 	p.y = y / sy + by;
 	if ( !s_ptr.on ) {
-		if ( s_ptr.hidden ) {
-			ClientToScreen( g_wv.hWnd, &p );
-			s_ptr.back = p;
-		}
+		ClientToScreen( g_wv.hWnd, &p );
+		s_ptr.place = p;
+		s_ptr.placed = qtrue;
 		return;
 	}
 	s_ptr.lastX = p.x;

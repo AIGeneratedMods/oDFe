@@ -201,6 +201,7 @@ typedef struct {
 	qboolean controls;		// the keys and the mouse are the player's
 	float cursorX, cursorY;
 	qboolean pointer;		// the system's cursor stands for it (cl_cursor.c)
+	int ownFrame;			// the last frame that wanted one of our own
 	qboolean dragging;
 	qhandle_t cursor, cursorBack;
 	int barY;				// df_demo_bar_y, within the screen
@@ -1953,6 +1954,12 @@ int CL_DemoPointer( void ) {
 }
 
 
+// the system's cursor to where the player's is
+static void DP_PointerPut( void ) {
+	CL_CursorWarp( dp.cursorX * cls.glconfig.vidWidth / 640.0f + 0.5f, dp.cursorY * cls.glconfig.vidHeight / 480.0f + 0.5f );
+}
+
+
 // qtrue while the system's cursor is the player's: then the cursor is where it is. On
 // the first frame it shows, it is put where the player's cursor was
 static qboolean DP_Pointer( void ) {
@@ -1967,7 +1974,7 @@ static qboolean DP_Pointer( void ) {
 	}
 	if ( !dp.pointer ) {
 		dp.pointer = qtrue;
-		CL_CursorWarp( dp.cursorX * xScale, dp.cursorY * yScale );
+		DP_PointerPut();
 		return qtrue;
 	}
 	dp.cursorX = xy[0] / xScale;
@@ -2220,7 +2227,14 @@ void CL_DemoDraw( void ) {
 		x = dp.cursorX - 4 * strlen( text );
 		DP_DrawString( x < 0 ? 0 : (int)x, dp.barY - 11, text, colorYellow, 8, 8 );
 	}
-	if ( pointer ) {
+	if ( pointer || dp.scrub ) {
+		return;
+	}
+	// the system's comes a frame after it is wanted, and to there: none is drawn until then
+	DP_PointerPut();
+	i = dp.ownFrame;
+	dp.ownFrame = cls.framecount;
+	if ( i < cls.framecount - 1 ) {
 		return;
 	}
 	re.SetColor( NULL );

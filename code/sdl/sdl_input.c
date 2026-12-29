@@ -509,8 +509,8 @@ static struct {
 	SDL_Cursor	*cursor;		// NULL: the arrow
 	SDL_Cursor	*conCursor;		// over the console
 	int			changes;		// of the pictures they were made from
-	qboolean	hidden;			// CURSOR_HIDDEN: it comes back at backX, backY
-	int			backX, backY;	// in the window's points
+	qboolean	placed;			// it shows at placeX, placeY: where it was hidden, or a warp since
+	int			placeX, placeY;	// in the window's points
 } ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
 
 
@@ -607,10 +607,10 @@ static void IN_PointerOn( int mode )
 		ptr.grabbed = qtrue;
 	}
 	SDL_GetMouseState( &x, &y );
-	if ( ptr.hidden ) {
-		ptr.hidden = qfalse;
-		x = ptr.backX;
-		y = ptr.backY;
+	if ( ptr.placed ) {
+		ptr.placed = qfalse;
+		x = ptr.placeX;
+		y = ptr.placeY;
 		SDL_WarpMouseInWindow( SDL_window, x, y );
 	}
 	IN_PointerPixels( x, y, &ptr.lastX, &ptr.lastY );
@@ -621,12 +621,12 @@ static void IN_PointerOn( int mode )
 static void IN_PointerOff( qboolean hide )
 {
 	if ( !hide )
-		ptr.hidden = qfalse;
+		ptr.placed = qfalse;
 	if ( !ptr.on )
 		return;
 	if ( hide ) {
-		SDL_GetMouseState( &ptr.backX, &ptr.backY );
-		ptr.hidden = qtrue;
+		SDL_GetMouseState( &ptr.placeX, &ptr.placeY );
+		ptr.placed = qtrue;
 	}
 	ptr.on = qfalse;
 	ptr.console = qfalse;
@@ -662,16 +662,17 @@ void IN_PointerWarp( int x, int y )
 
 	SDL_GetWindowSize( SDL_window, &w, &h );
 	CL_CursorScale( w, h, &sx, &sy, &bx, &by );
+	w = x / sx + bx + 0.5f;
+	h = y / sy + by + 0.5f;
 	if ( !ptr.on ) {
-		if ( ptr.hidden ) {
-			ptr.backX = x / sx + bx + 0.5f;
-			ptr.backY = y / sy + by + 0.5f;
-		}
+		ptr.placeX = w;
+		ptr.placeY = h;
+		ptr.placed = qtrue;
 		return;
 	}
 	ptr.lastX = x;
 	ptr.lastY = y;
-	SDL_WarpMouseInWindow( SDL_window, x / sx + bx, y / sy + by );
+	SDL_WarpMouseInWindow( SDL_window, w, h );
 }
 
 
