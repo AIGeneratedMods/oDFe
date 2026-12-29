@@ -1314,12 +1314,14 @@ open across a seek.
 
 // how close together the states are made there: close just behind where a seek back goes,
 // for playing backwards from there on. Played backwards, every frame is such a seek and
-// makes the one state nearest behind it: the next frames need that one, and all of them
-// made in one frame are a frame the eye sees
+// makes only the one or two nearest behind it: the next frames need those, and all of two
+// seconds made in one frame are a frame the eye sees. (Twice the spacing, not once: a state
+// has to be that far from the one just passed too, which leaves a frame at slow speed no
+// snapshot to make it at, and the frames after it run the same long way again.)
 static int DP_Spacing( int time ) {
 	int behind;
 
-	behind = dp.quietSeek ? DEMO_FINE_MSEC : DEMO_STATE_MSEC;
+	behind = dp.quietSeek ? 2 * DEMO_FINE_MSEC : DEMO_STATE_MSEC;
 	if ( dp.seeking && dp.fine && time <= dp.seekTarget && dp.seekTarget - time < behind ) {
 		return DEMO_FINE_MSEC;
 	}
