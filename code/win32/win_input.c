@@ -1245,7 +1245,8 @@ static void IN_PointerOn( int mode ) {
 }
 
 
-static void IN_PointerOff( void ) {
+// keepButtons: the game's captured mouse takes over and reports their release itself
+static void IN_PointerOff( qboolean keepButtons ) {
 	if ( !s_ptr.on ) {
 		return;
 	}
@@ -1258,8 +1259,9 @@ static void IN_PointerOff( void ) {
 	if ( GetCapture() == g_wv.hWnd ) {
 		ReleaseCapture();
 	}
-	// what is held is let go
-	IN_Win32MouseEvent( 0 );
+	if ( !keepButtons ) {
+		IN_Win32MouseEvent( 0 );
+	}
 	SetCursor( LoadCursor( NULL, IDC_ARROW ) );
 }
 
@@ -1271,7 +1273,8 @@ qboolean IN_PointerActive( void ) {
 
 // a mouse message while the cursor is the system's (win_wndproc.c)
 void IN_PointerEvent( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam ) {
-	int mstate, x, y;
+	int mstate, button, x, y;
+	qboolean down;
 
 	if ( s_ptr.console ) {
 		return;		// the console takes neither moves nor clicks
@@ -1288,21 +1291,18 @@ void IN_PointerEvent( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam ) {
 	// key state, which misses what raw input took (RIDEV_NOLEGACY sends no
 	// WM_*BUTTONUP), so a button let go in the game would still be held here and
 	// click the next menu by itself
-	mstate = s_wmv.oldButtonState;
 	switch ( msg ) {
-	case WM_LBUTTONDOWN: mstate |= 1; break;
-	case WM_LBUTTONUP: mstate &= ~1; break;
-	case WM_RBUTTONDOWN: mstate |= 2; break;
-	case WM_RBUTTONUP: mstate &= ~2; break;
-	case WM_MBUTTONDOWN: mstate |= 4; break;
-	case WM_MBUTTONUP: mstate &= ~4; break;
-	case WM_XBUTTONDOWN:
-		mstate |= ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON1 ) ? 8 : 0 ) | ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON2 ) ? 16 : 0 );
+	case WM_LBUTTONDOWN: case WM_LBUTTONUP: button = 1; break;
+	case WM_RBUTTONDOWN: case WM_RBUTTONUP: button = 2; break;
+	case WM_MBUTTONDOWN: case WM_MBUTTONUP: button = 4; break;
+	case WM_XBUTTONDOWN: case WM_XBUTTONUP:
+		button = GET_XBUTTON_WPARAM( wParam ) == XBUTTON1 ? 8 : 16;
 		break;
-	case WM_XBUTTONUP:
-		mstate &= ~( ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON1 ) ? 8 : 0 ) | ( ( GET_XBUTTON_WPARAM( wParam ) & XBUTTON2 ) ? 16 : 0 ) );
-		break;
+	default: button = 0; break;
 	}
+	down = ( msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN
+		|| msg == WM_XBUTTONDOWN );
+	mstate = down ? s_wmv.oldButtonState | button : s_wmv.oldButtonState & ~button;
 	IN_Win32MouseEvent( mstate );
 
 	// a button held: the window has the mouse until it is let go, outside it too
@@ -1366,7 +1366,7 @@ IN_Shutdown
 ===========
 */
 void IN_Shutdown( void ) {
-	IN_PointerOff();
+	IN_PointerOff( qfalse );
 	IN_FreeCursor();
 	IN_DeactivateMouse();
 	IN_ShutdownDIMouse();
@@ -1476,7 +1476,7 @@ void IN_Frame( void ) {
 	}
 
 	if ( !gw_active || gw_minimized ) {
-		IN_PointerOff();
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		return;
 	}
@@ -1494,9 +1494,8 @@ void IN_Frame( void ) {
 		WIN_EnableHook();
 		return;
 	}
-	IN_PointerOff();
-
 	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		//WIN_EnableAltTab();
 		//WIN_DisableHook();
@@ -1504,10 +1503,13 @@ void IN_Frame( void ) {
 	}
 
 	if ( in_nograb->integer ) {
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		return;
 	}
 
+	// a button held over the cursor stays held: a drag goes on with the game's mouse
+	IN_PointerOff( qtrue );
 	IN_ActivateMouse();
 
 	//WIN_DisableAltTab();
