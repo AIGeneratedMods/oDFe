@@ -126,34 +126,53 @@ void DS_Free( demoStates_t *ds ) {
 	free( ds->base );
 	free( ds->cache );
 	free( ds->chain );
+	free( ds->diff );
 	memset( ds, 0, sizeof( *ds ) );
 }
 
 
-// the words of the memory that are not as in ref: counted (out is NULL), or written
-static int DS_Diff( const int *mem, const int *ref, int words, int *out ) {
-	int i, n, run;
+#define DS_BLOCK	256		// words
+
+// the words of the memory that are not as in ref, written to ds->diff: how many words
+// that takes, -1 if there is no room for them. The memory is gone through once: a save
+// is made in a frame that is shown, and little of the memory has changed (a block that
+// is all the same is passed at once)
+static int DS_Diff( demoStates_t *ds, const int *mem, const int *ref ) {
+	int i, n, run, end, *out;
 
 	n = 0;
 	run = -1;
-	for ( i = 0; i < words; i++ ) {
-		if ( mem[i] == ref[i] ) {
+	out = ds->diff;
+	for ( i = 0; i < ds->words; ) {
+		end = i + DS_BLOCK < ds->words ? i + DS_BLOCK : ds->words;
+		if ( !memcmp( mem + i, ref + i, ( end - i ) * 4 ) ) {
 			run = -1;
+			i = end;
 			continue;
 		}
-		if ( run < 0 ) {
-			run = n;
-			if ( out ) {
+		// (a block takes two words for each of its own at most: first, how many, the word)
+		if ( n + 2 * DS_BLOCK > ds->maxDiff ) {
+			out = realloc( ds->diff, ( ds->maxDiff * 2 + 2 * DS_BLOCK ) * sizeof( int ) );
+			if ( !out ) {
+				return -1;
+			}
+			ds->diff = out;
+			ds->maxDiff = ds->maxDiff * 2 + 2 * DS_BLOCK;
+		}
+		for ( ; i < end; i++ ) {
+			if ( mem[i] == ref[i] ) {
+				run = -1;
+				continue;
+			}
+			if ( run < 0 ) {
+				run = n;
 				out[n] = i;
 				out[n + 1] = 0;
+				n += 2;
 			}
-			n += 2;
-		}
-		if ( out ) {
-			out[n] = mem[i];
+			out[n++] = mem[i];
 			out[run + 1]++;
 		}
-		n++;
 	}
 	return n;
 }
@@ -188,27 +207,29 @@ The memory as it is, for that time; 0 if there is one of that time already, or n
 */
 int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) {
 	dsState_t	*state;
-	const int	*ref;
-	int			refTime, n, at;
+	int			refTime, n, at, atHand;
 
 	if ( time <= ds->baseTime || DS_IndexOf( ds, time ) >= 0 ) {
 		return 0;
 	}
 	// from the one at hand, if it is earlier and its chain is not too long yet
-	ref = ds->base;
 	refTime = DS_BASE;
 	n = -1;
 	if ( ds->cacheValid && ds->cacheTime != DS_BASE && ds->cacheTime < time ) {
-		n = DS_Diff( mem, ds->cache, ds->words, NULL );
-		if ( DS_ChainWords( ds, DS_IndexOf( ds, ds->cacheTime ) ) + n <= ds->words ) {
-			ref = ds->cache;
+		n = DS_Diff( ds, mem, ds->cache );
+		if ( n >= 0 && DS_ChainWords( ds, DS_IndexOf( ds, ds->cacheTime ) ) + n <= ds->words ) {
 			refTime = ds->cacheTime;
 		} else {
 			n = -1;
 		}
 	}
+	// (the memory at hand is the one it is told from: it needs no more than the same words)
+	atHand = n >= 0 || ( ds->cacheValid && ds->cacheTime == DS_BASE );
 	if ( n < 0 ) {
-		n = DS_Diff( mem, ds->base, ds->words, NULL );
+		n = DS_Diff( ds, mem, ds->base );
+		if ( n < 0 ) {
+			return 0;
+		}
 	}
 
 	if ( ds->num == ds->max ) {
@@ -229,7 +250,9 @@ int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) 
 		memmove( ds->states + at, ds->states + at + 1, ( ds->num - at ) * sizeof( ds->states[0] ) );
 		return 0;
 	}
-	DS_Diff( mem, ref, ds->words, state->data );
+	if ( n ) {
+		memcpy( state->data, ds->diff, n * 4 );
+	}
 	state->words = n;
 	state->time = time;
 	state->refTime = refTime;
@@ -238,7 +261,11 @@ int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) 
 	ds->num++;
 	ds->bytes += n * 4;
 
-	memcpy( ds->cache, mem, ds->words * 4 );
+	if ( atHand ) {
+		DS_Apply( ds->cache, state->data, n );
+	} else {
+		memcpy( ds->cache, mem, ds->words * 4 );
+	}
 	ds->cacheTime = time;
 	ds->cacheValid = 1;
 	return 1;

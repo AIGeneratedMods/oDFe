@@ -47,6 +47,8 @@ typedef struct {
 	int			cacheValid;
 	int			*chain;			// work: the states one is told from
 	int			maxChain;
+	int			*diff;			// work: what the state being saved is told with
+	int			maxDiff;
 } demoStates_t;
 
 int		DS_Init( demoStates_t *ds, const int *mem, int words, int time, int info0, int info1 );
