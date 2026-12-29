@@ -662,6 +662,13 @@ void IN_PointerWarp( int x, int y )
 
 	SDL_GetWindowSize( SDL_window, &w, &h );
 	CL_CursorScale( w, h, &sx, &sy, &bx, &by );
+	if ( !ptr.on ) {
+		if ( ptr.hidden ) {
+			ptr.backX = x / sx + bx + 0.5f;
+			ptr.backY = y / sy + by + 0.5f;
+		}
+		return;
+	}
 	ptr.lastX = x;
 	ptr.lastY = y;
 	SDL_WarpMouseInWindow( SDL_window, x / sx + bx, y / sy + by );

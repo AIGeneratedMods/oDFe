@@ -13,8 +13,9 @@ it always did.
 
 trap_Cursor_Show_ODFE( 2 ) hides the cursor for a while, to turn a view with a
 button held: the mouse moves as in the game, with no edge to stop at, what is
-held stays held, and with 1 the cursor is back where it was. (0 takes it away
-for good, and lets go of what is held.)
+held stays held, and with 1 the cursor is back where it was, or where
+trap_Cursor_Warp_ODFE put it meanwhile. (0 takes it away for good, and lets go
+of what is held.)
 
 Each system's input code (win_input.c, sdl_input.c) does the rest: it lets the
 mouse go while CL_PointerWanted() says so, shows CL_CursorImage(), and sends
@@ -484,9 +485,8 @@ int CL_CursorPos( int *xy ) {
 }
 
 
-// trap_Cursor_Warp_ODFE: the system's cursor to there, in the screen's pixels
+// trap_Cursor_Warp_ODFE: the system's cursor to there, in the screen's pixels. While it is
+// hidden for a while: there it comes back
 void CL_CursorWarp( int x, int y ) {
-	if ( IN_PointerActive() ) {
-		IN_PointerWarp( x, y );
-	}
+	IN_PointerWarp( x, y );
 }

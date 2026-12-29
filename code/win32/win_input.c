@@ -1379,6 +1379,13 @@ void IN_PointerWarp( int x, int y ) {
 	IN_PointerScale( &sx, &sy, &bx, &by );
 	p.x = x / sx + bx;
 	p.y = y / sy + by;
+	if ( !s_ptr.on ) {
+		if ( s_ptr.hidden ) {
+			ClientToScreen( g_wv.hWnd, &p );
+			s_ptr.back = p;
+		}
+		return;
+	}
 	s_ptr.lastX = p.x;
 	s_ptr.lastY = p.y;
 	ClientToScreen( g_wv.hWnd, &p );
