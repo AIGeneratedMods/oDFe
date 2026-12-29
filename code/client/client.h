@@ -368,6 +368,8 @@ extern	qboolean	cl_oldGameSet;
 #ifdef USE_CURL
 
 extern		download_t	download;
+qboolean	Com_DL_Init( download_t *dl );
+void		Com_DL_Done( download_t *dl );
 qboolean	Com_DL_Perform( download_t *dl );
 void		Com_DL_Cleanup( download_t *dl );
 qboolean	Com_DL_Begin( download_t *dl, const char *localName, const char *remoteURL, qboolean autoDownload );
@@ -503,6 +505,13 @@ void CL_CursorShow( vmIndex_t vm, qboolean on );
 void CL_CursorShutdown( vmIndex_t vm );
 int CL_PointerWanted( qboolean consoleFrees );
 void CL_CursorScale( int width, int height, float *scaleX, float *scaleY, float *biasX, float *biasY );
+
+//
+// cl_update.c: updates of the engine and of the running mod from GitHub releases
+//
+void CL_Update_Init( void );
+void CL_Update_Frame( void );
+void CL_Update_Shutdown( void );
 int CL_CursorPos( int *xy );
 void CL_CursorWarp( int x, int y );
 

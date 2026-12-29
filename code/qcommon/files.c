@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "q_shared.h"
 #include "qcommon.h"
 #include "unzip.h"
+#include <errno.h>
 
 /*
 =============================================================================
@@ -4874,6 +4875,140 @@ qboolean FS_IsPureChecksum( int sum )
 
 /*
 ================
+FS_GamePakWith
+
+The OS path of the first pk3 of the current game folder (not a base game under it) that holds qpath: where the running
+mod keeps its own files, e.g. its update descriptor (cl_update.c).
+================
+*/
+qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size ) {
+	const searchpath_t	*search;
+	const fileInPack_t	*pakFile;
+	long				hash;
+
+	if ( !fs_searchpaths || FS_CheckDirTraversal( qpath ) ) {
+		return qfalse;
+	}
+	for ( search = fs_searchpaths; search; search = search->next ) {
+		if ( !search->pack || search->pack->exclude || Q_stricmp( search->pack->pakGamename, fs_gamedir ) ) {
+			continue;
+		}
+		hash = FS_HashFileName( qpath, search->pack->hashSize );
+		for ( pakFile = search->pack->hashTable[hash]; pakFile; pakFile = pakFile->next ) {
+			if ( !FS_FilenameCompare( pakFile->name, qpath ) ) {
+				Q_strncpyz( pakPath, search->pack->pakFilename, size );
+				return qtrue;
+			}
+		}
+	}
+	return qfalse;
+}
+
+
+/*
+================
+FS_ApplyUpdatesIn
+
+A mod update (cl_update.c) leaves its pk3s as <name>.pk3.update next to the ones they replace; they take their place
+here, before the pk3s are opened (an open one cannot be replaced on Windows). All of a folder's or none: the files of
+the installed version step aside as .old first, and come back if one of them cannot (another copy of the game, or a
+server, still has it open); then it is tried again at the next start.
+================
+*/
+#define MAX_PENDING_UPDATES 64
+
+static void FS_ApplyUpdatesIn( const char *base, const char *game ) {
+	char	dir[MAX_OSPATH], from[MAX_OSPATH], to[MAX_OSPATH], old[MAX_OSPATH];
+	char	names[MAX_PENDING_UPDATES][MAX_QPATH];
+	qboolean stepped[MAX_PENDING_UPDATES];
+	char	**list;
+	int		i, n = 0, count = 0;
+	qboolean failed = qfalse;
+
+	Q_strncpyz( dir, FS_BuildOSPath( base, game, NULL ), sizeof( dir ) );
+	list = Sys_ListFiles( dir, ".update", NULL, &n, qfalse );
+	for ( i = 0; i < n && count < MAX_PENDING_UPDATES; i++ ) {
+		int len = (int)strlen( list[i] ) - 7;	// without ".update"
+		if ( len > 4 && len < MAX_QPATH && !Q_stricmpn( list[i] + len - 4, ".pk3", 4 ) ) {
+			Q_strncpyz( names[count++], list[i], len + 1 );
+		}
+	}
+	if ( list ) {
+		Sys_FreeFileList( list );
+	}
+
+	for ( i = 0; i < count && !failed; i++ ) {
+		Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
+		Com_sprintf( old, sizeof( old ), "%s.old", to );
+		remove( old );
+		errno = 0;
+		stepped[i] = rename( to, old ) == 0;
+		if ( !stepped[i] && errno != ENOENT ) {	// there, but it cannot move
+			failed = qtrue;
+			Com_Printf( S_COLOR_YELLOW "mod update: %s is in use, the update waits for the next start\n", to );
+		}
+	}
+	if ( failed ) {
+		while ( i-- > 0 ) {
+			if ( stepped[i] ) {
+				Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
+				Com_sprintf( old, sizeof( old ), "%s.old", to );
+				rename( old, to );
+			}
+		}
+		return;
+	}
+
+	for ( i = 0; i < count; i++ ) {
+		Com_sprintf( to, sizeof( to ), "%s%c%s", dir, PATH_SEP, names[i] );
+		Com_sprintf( from, sizeof( from ), "%s.update", to );
+		Com_sprintf( old, sizeof( old ), "%s.old", to );
+		if ( rename( from, to ) ) {
+			Com_Printf( S_COLOR_RED "mod update: cannot put %s in place\n", to );
+			if ( stepped[i] ) {
+				rename( old, to );
+			}
+			continue;
+		}
+		remove( old );
+		Com_Printf( "mod update installed: %s\n", to );
+	}
+}
+
+
+// at the first start, and at a start with another mod
+static void FS_ApplyPendingUpdates( void ) {
+	static char lastGame[MAX_OSPATH];
+	static qboolean done;
+	const char *bases[2];
+	int i, j;
+
+	if ( done && !Q_stricmp( lastGame, fs_gamedirvar->string ) ) {
+		return;
+	}
+	done = qtrue;
+	Q_strncpyz( lastGame, fs_gamedirvar->string, sizeof( lastGame ) );
+
+	bases[0] = fs_basepath->string;
+	bases[1] = Q_stricmp( fs_homepath->string, fs_basepath->string ) ? fs_homepath->string : "";
+	for ( i = 0; i < 2; i++ ) {
+		if ( !bases[i][0] ) {
+			continue;
+		}
+		for ( j = 0; j < basegame_cnt; j++ ) {
+			if ( basegames[j][0] ) {
+				FS_ApplyUpdatesIn( bases[i], basegames[j] );
+			}
+		}
+		if ( fs_gamedirvar->string[0] && !FS_IsBaseGame( fs_gamedirvar->string ) ) {
+			FS_ApplyUpdatesIn( bases[i], fs_gamedirvar->string );
+		}
+	}
+}
+
+
+/*
+================
 FS_Startup
 ================
 */
@@ -4937,6 +5072,8 @@ static void FS_Startup( void ) {
 	if ( FS_IsBaseGame( fs_gamedirvar->string ) ) {
 		Cvar_ForceReset( "fs_game" );
 	}
+
+	FS_ApplyPendingUpdates();
 
 	fs_excludeReference = Cvar_Get( "fs_excludeReference", "", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	Cvar_SetDescription( fs_excludeReference,

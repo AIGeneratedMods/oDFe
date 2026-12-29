@@ -770,6 +770,9 @@ int FS_Home_FOpenFileRead( const char *filename, fileHandle_t *file );
 qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName );
 // returns qtrue if a file is in the PAK file, otherwise qfalse
 
+qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size );
+// the OS path of the first pk3 of the current game folder itself that holds qpath
+
 int		FS_PakIndexForHandle( fileHandle_t f );
 
 // returns pak index or -1 if file is not in pak
@@ -1317,6 +1320,8 @@ FILE	*Sys_FOpen( const char *ospath, const char *mode );
 qboolean Sys_ResetReadOnlyAttribute( const char *ospath );
 
 const char *Sys_Pwd( void );
+const char *Sys_ExePath( void );		// the running executable as it was started
+void	Sys_Relaunch( void );			// start it again with the same arguments when the game quits
 const char *Sys_DefaultBasePath( void );
 const char *Sys_DefaultHomePath( void );
 const char *Sys_SteamPath( void );

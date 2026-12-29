@@ -15,10 +15,17 @@ on:
       - '*.txt'
       - '.gitignore'
       - 'docs/*'
-  release:
-    types: [published]
-
+  # a release is made only by hand: run this workflow with a version (Actions, build, Run workflow)
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release this commit as v<version>, the version in code/qcommon/odfe_version.h (empty: only build)'
+        required: false
+        default: ''
+
+env:
+  # the version being released, or empty
+  RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
 
 jobs:
   windows-msys:
@@ -65,7 +72,7 @@ jobs:
         submodules: recursive
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       run: |
         make ${{ matrix.rule }} -j$(nproc) ARCH=${{ matrix.arch }} COMPILE_ARCH=${{ matrix.arch }} CC=${{ matrix.cc }} DESTDIR=bin USE_SDL=0 USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan CNAME=oDFe.vk BUILD_SERVER=0
         make clean ARCH=${{ matrix.arch }}
@@ -116,7 +123,7 @@ jobs:
       shell: bash
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       shell: cmd
       run: |
         make ${{ matrix.rule }} ARCH=${{ matrix.arch }} DESTDIR=bin USE_SDL=0 USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan CNAME=oDFe.vk BUILD_SERVER=0
@@ -163,7 +170,7 @@ jobs:
         submodules: recursive
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       run: |
         mkdir bin
 
@@ -205,7 +212,7 @@ jobs:
             rule: install
 
           - btype: Debug
-            if: ${{ github.event_name != 'release' }}
+            if: ${{ inputs.version == '' }}
             rule: debug
 
           - arch: x86
@@ -232,7 +239,7 @@ jobs:
         submodules: recursive
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip in Release builds
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip in Release builds
       run: |
         make ${{ matrix.rule }} -j$(nproc) ARCH=${{ matrix.arch }} COMPILE_ARCH=${{ matrix.arch }} CC=${{ matrix.cc }} DESTDIR=bin ${{ matrix.use_sdl }} USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan CNAME=oDFe.vk BUILD_SERVER=0
         make clean ARCH=${{ matrix.arch }} 
@@ -270,7 +277,7 @@ jobs:
         submodules: recursive
 
     - name: Build ${{ matrix.arch }}
-      #if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      #if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       if: false
       uses: uraimo/run-on-arch-action@v3
       with:
@@ -325,7 +332,7 @@ jobs:
         submodules: recursive
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       run: |
           make ${{ matrix.rule }} -j$(nproc) ARCH=${{ matrix.arch }} CC=${{ matrix.cc }} DESTDIR=bin USE_SDL=0 USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan CNAME=oDFe.vk BUILD_SERVER=0
           make clean ARCH=${{ matrix.arch }} 
@@ -368,7 +375,7 @@ jobs:
         submodules: recursive
 
     - name: Build
-      if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      if: ${{ env.RELEASE == '' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
       run: |
         make ${{ matrix.rule }} -j$(sysctl -n hw.logicalcpu) ARCH=${{ matrix.arch }} CC=${{ matrix.cc }} DESTDIR=bin INSTALL=ginstall USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan CNAME=oDFe.vk BUILD_SERVER=0 STRIP=echo
         make clean ARCH=${{ matrix.arch }} 
@@ -383,7 +390,7 @@ jobs:
         retention-days: 5
 
   create-testing:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.version == ''
     needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm64, macos-x86]
     runs-on: ubuntu-latest
     permissions:
@@ -418,39 +425,80 @@ jobs:
           files: |
             *.zip
 
-  update-release:
-    if: ${{ github.event_name == 'release' }}
-    needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, macos-x86]
+  # a release, only when the workflow is run by hand with a version: checked before anything is built
+  release-check:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if ! printf '%s' "$RELEASE" | grep -Eq '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$'; then
+            echo "::error::$RELEASE is not a version MAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          have=$(sed -n 's/^#define[[:space:]]*ODFE_VERSION_\(MAJOR\|MINOR\|PATCH\)[[:space:]]*\([0-9]*\).*/\2/p' code/qcommon/odfe_version.h | paste -sd.)
+          if [ "$have" != "$RELEASE" ]; then
+            echo "::error::code/qcommon/odfe_version.h is $have, not $RELEASE: the engine would keep offering itself the update"
+            exit 1
+          fi
+          tagged=$(git ls-remote --tags origin | awk -v t="refs/tags/v$RELEASE" '$2 == t || $2 == t "^{}" { s = $1 } END { print s }')
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$RELEASE is already the tag of another commit ($tagged)"
+            exit 1
+          fi
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    needs: [release-check, windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, ubuntu-arm64, macos-x86]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
-    strategy:
-      matrix:
-        include:
-          - artifacts: ./linux-x86_64/*
-            artifact_name: oDFe-linux-x86_64.zip
-
-          - artifacts: ./windows-mingw-x86_64/*
-            artifact_name: oDFe-windows-x86_64.zip
-
-          - artifacts: ./macos-aarch64/*
-            artifact_name: oDFe-macos-aarch64.zip
-
-          - artifacts: linux-arm64/ linux-x86/ windows-mingw-x86/ windows-msvc-x86/ windows-msvc-x86_64/ windows-msvc-arm64/ macos-x86_64/ # linux-aarch64/ linux-armv7/
-            artifact_name: oDFe-other.zip
+    env:
+      TAG: v${{ inputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
 
     steps:
       - name: Download Artifacts
         uses: actions/download-artifact@v8
 
-      - name: Create archive
-        run: 7z a -r ${{ matrix.artifact_name }} ${{ matrix.artifacts }}
+      - name: Create binary archives
+        run: |
+          7z a -r oDFe-linux-x86_64.zip   ./linux-x86_64/*
+          7z a -r oDFe-windows-x86_64.zip ./windows-mingw-x86_64/*
+          7z a -r oDFe-macos-aarch64.zip  ./macos-aarch64/*
+          7z a -r oDFe-other.zip          linux-arm64/ linux-x86/ windows-mingw-x86/ windows-msvc-x86/ windows-msvc-x86_64/ windows-msvc-arm64/ macos-x86_64/
+          # linux-aarch64/ linux-armv7/
 
-      - name: Upload archive
-        uses: "svenstaro/upload-release-action@latest"
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ github.ref }}
-          overwrite: true
-          file: ${{ matrix.artifact_name }}
+      # the in-game updater (cl_update.c) installs a zip only with <zip>.sig: an Ed25519 signature of
+      # "<zip> <version> <sha512 of zip>" by the key whose public half is ODFE_UPDATE_KEY in odfe_version.h
+      - name: Sign archives
+        env:
+          ODFE_RELEASE_KEY: ${{ secrets.ODFE_RELEASE_KEY }}
+        run: |
+          if [ -z "$ODFE_RELEASE_KEY" ]; then
+            echo "::error::the secret ODFE_RELEASE_KEY is not set: the in-game updater installs no unsigned release"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ODFE_RELEASE_KEY" > "$RUNNER_TEMP/key.pem"
+          trap 'rm -f "$RUNNER_TEMP/key.pem"' EXIT
+          for zip in oDFe-*.zip; do
+            printf '%s %s %s' "$zip" "$RELEASE" "$(sha512sum "$zip" | cut -d' ' -f1)" > sig.msg
+            openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in sig.msg -out sig.bin
+            od -An -v -tx1 sig.bin | tr -d ' \n' > "$zip.sig"
+          done
+          rm -f sig.msg sig.bin
+
+      # made as a draft, which the updater does not see, and published once every file is on it
+      - name: Publish release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" oDFe-*.zip oDFe-*.zip.sig --clobber
+          else
+            gh release create "$TAG" oDFe-*.zip oDFe-*.zip.sig --draft --target "$GITHUB_SHA" \
+              --title "oDFe $RELEASE" --notes "Unpack into the Quake 3 folder, or update in the game from the main menu."
+            gh release edit "$TAG" --draft=false
+          fi

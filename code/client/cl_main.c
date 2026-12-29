@@ -2999,6 +2999,8 @@ void CL_Frame( int msec, int realMsec ) {
 	}
 #endif
 
+	CL_Update_Frame();
+
 	if ( !com_cl_running->integer ) {
 		return;
 	}
@@ -4142,6 +4144,8 @@ void CL_Init( void ) {
 	Cvar_Get( "cl_guid", "", CVAR_USERINFO | CVAR_ROM | CVAR_PROTECTED );
 	CL_UpdateGUID( NULL, 0 );
 
+	CL_Update_Init();
+
 	Com_Printf( "----- Client Initialization Complete -----\n" );
 }
 
@@ -4175,6 +4179,8 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	S_DisableSounds();
 
 	CL_ShutdownVMs();
+
+	CL_Update_Shutdown();
 
 	CL_ShutdownRef( quit ? REF_UNLOAD_DLL : REF_DESTROY_WINDOW );
 

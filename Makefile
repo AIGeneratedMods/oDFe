@@ -1103,6 +1103,7 @@ Q3OBJ = \
   $(B)/client/cl_parse.o \
   $(B)/client/cl_scrn.o \
   $(B)/client/cl_ui.o \
+  $(B)/client/cl_update.o \
   $(B)/client/cl_avi.o \
   $(B)/client/cl_tc_vis.o \
   $(B)/client/cl_jpeg.o \
@@ -1126,6 +1127,8 @@ Q3OBJ = \
   $(B)/client/net_ip.o \
   $(B)/client/huffman.o \
   $(B)/client/huffman_static.o \
+  $(B)/client/monocypher.o \
+  $(B)/client/monocypher-ed25519.o \
   \
   $(B)/client/snd_adpcm.o \
   $(B)/client/snd_dma.o \
