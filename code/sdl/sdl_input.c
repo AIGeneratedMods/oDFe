@@ -509,6 +509,8 @@ static struct {
 	SDL_Cursor	*cursor;		// NULL: the arrow
 	SDL_Cursor	*conCursor;		// over the console
 	int			changes;		// of the pictures they were made from
+	qboolean	hidden;			// CURSOR_HIDDEN: it comes back at backX, backY
+	int			backX, backY;	// in the window's points
 } ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
 
 
@@ -605,14 +607,27 @@ static void IN_PointerOn( int mode )
 		ptr.grabbed = qtrue;
 	}
 	SDL_GetMouseState( &x, &y );
+	if ( ptr.hidden ) {
+		ptr.hidden = qfalse;
+		x = ptr.backX;
+		y = ptr.backY;
+		SDL_WarpMouseInWindow( SDL_window, x, y );
+	}
 	IN_PointerPixels( x, y, &ptr.lastX, &ptr.lastY );
 }
 
 
-static void IN_PointerOff( void )
+// hide: for a while (CURSOR_HIDDEN)
+static void IN_PointerOff( qboolean hide )
 {
+	if ( !hide )
+		ptr.hidden = qfalse;
 	if ( !ptr.on )
 		return;
+	if ( hide ) {
+		SDL_GetMouseState( &ptr.backX, &ptr.backY );
+		ptr.hidden = qtrue;
+	}
 	ptr.on = qfalse;
 	ptr.console = qfalse;
 	if ( ptr.grabbed ) {
@@ -1537,7 +1552,7 @@ void IN_Frame( void )
 #endif
 
 	if ( !gw_active ) {
-		IN_PointerOff();
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		return;
 	}
@@ -1549,12 +1564,16 @@ void IN_Frame( void )
 	// the system's cursor: the mouse is let go (it is not grabbed, so in_nograb has it
 	// too, and the cursor may leave the window); the console keeps it, as the game's
 	pointer = mouseAvailable ? CL_PointerWanted( consoleFrees ) : CURSOR_NONE;
-	if ( pointer != CURSOR_NONE ) {
+	if ( pointer == CURSOR_HIDDEN && in_nograb->integer )
+		pointer = CURSOR_SHOWN;		// (without it there is no mouse)
+	if ( pointer == CURSOR_SHOWN || pointer == CURSOR_CONSOLE ) {
 		IN_DeactivateMouse();
 		IN_PointerOn( pointer );
 		return;
 	}
-	IN_PointerOff();
+	if ( pointer == CURSOR_HIDDEN && ptr.on )
+		HandleEvents();		// (a button let go just now: IN_ActivateMouse throws the queue away)
+	IN_PointerOff( pointer == CURSOR_HIDDEN );
 
 	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
 		IN_DeactivateMouse();
@@ -1684,7 +1703,7 @@ void IN_Shutdown( void )
 {
 	SDL_StopTextInput();
 
-	IN_PointerOff();
+	IN_PointerOff( qfalse );
 	IN_FreeCursor();
 	IN_DeactivateMouse();
 

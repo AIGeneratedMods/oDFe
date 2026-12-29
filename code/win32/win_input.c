@@ -1108,6 +1108,8 @@ static struct {
 	HCURSOR		cursor;			// NULL: the arrow
 	HCURSOR		conCursor;		// over the console
 	int			changes;		// of the pictures they were made from
+	qboolean	hidden;			// CURSOR_HIDDEN: it comes back at back
+	POINT		back;
 } s_ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
 
 
@@ -1199,6 +1201,7 @@ static void IN_PointerOn( int mode ) {
 	qboolean toConsole;
 	RECT r;
 	POINT p;
+	int i;
 
 	image = CL_CursorImage( qfalse );
 	console = CL_CursorImage( qtrue );
@@ -1233,6 +1236,16 @@ static void IN_PointerOn( int mode ) {
 	s_ptr.on = qtrue;
 	s_ptr.console = toConsole;
 	s_wmv.oldButtonState = 0;
+	if ( s_ptr.hidden ) {
+		s_ptr.hidden = qfalse;
+		SetCursorPos( s_ptr.back.x, s_ptr.back.y );
+	}
+	// the buttons come from the window's messages now: what is held is let go
+	for ( i = K_MOUSE1; i <= K_MOUSE5; i++ ) {
+		if ( Key_IsDown( i ) ) {
+			Sys_QueEvent( g_wv.sysMsgTime, SE_KEY, i, qfalse, 0, NULL );
+		}
+	}
 	IN_PointerClient( &p );
 	s_ptr.lastX = p.x;
 	s_ptr.lastY = p.y;
@@ -1245,7 +1258,12 @@ static void IN_PointerOn( int mode ) {
 }
 
 
-static void IN_PointerOff( void ) {
+// hide: for a while (CURSOR_HIDDEN)
+static void IN_PointerOff( qboolean hide ) {
+	if ( s_ptr.hidden && !hide ) {
+		s_ptr.hidden = qfalse;
+		s_wmv.oldButtonState = 0;	// (raw input did not keep it)
+	}
 	if ( !s_ptr.on ) {
 		return;
 	}
@@ -1257,6 +1275,10 @@ static void IN_PointerOff( void ) {
 	}
 	if ( GetCapture() == g_wv.hWnd ) {
 		ReleaseCapture();
+	}
+	if ( hide ) {
+		s_ptr.hidden = GetCursorPos( &s_ptr.back );
+		return;
 	}
 	// what is held is let go
 	IN_Win32MouseEvent( 0 );
@@ -1366,7 +1388,7 @@ IN_Shutdown
 ===========
 */
 void IN_Shutdown( void ) {
-	IN_PointerOff();
+	IN_PointerOff( qfalse );
 	IN_FreeCursor();
 	IN_DeactivateMouse();
 	IN_ShutdownDIMouse();
@@ -1476,7 +1498,7 @@ void IN_Frame( void ) {
 	}
 
 	if ( !gw_active || gw_minimized ) {
-		IN_PointerOff();
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		return;
 	}
@@ -1488,13 +1510,16 @@ void IN_Frame( void ) {
 	// the system's cursor: the mouse is let go (it is not grabbed, so in_nograb has it
 	// too); the console keeps it, as the game's
 	pointer = CL_PointerWanted( consoleFrees );
-	if ( pointer != CURSOR_NONE ) {
+	if ( pointer == CURSOR_HIDDEN && in_nograb->integer ) {
+		pointer = CURSOR_SHOWN;		// (without it there is no mouse)
+	}
+	if ( pointer == CURSOR_SHOWN || pointer == CURSOR_CONSOLE ) {
 		IN_DeactivateMouse();
 		IN_PointerOn( pointer );
 		WIN_EnableHook();
 		return;
 	}
-	IN_PointerOff();
+	IN_PointerOff( pointer == CURSOR_HIDDEN );
 
 	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
 		IN_DeactivateMouse();

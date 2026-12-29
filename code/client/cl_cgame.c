@@ -965,7 +965,7 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return 0;
 
 	case CG_CURSOR_SHOW:
-		CL_CursorShow( VM_CGAME, args[1] != 0 );
+		CL_CursorShow( VM_CGAME, args[1] );
 		return 0;
 
 	case CG_CURSOR_POS:

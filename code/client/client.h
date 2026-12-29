@@ -496,10 +496,11 @@ typedef struct {
 #define CURSOR_NONE		0	// CL_PointerWanted: the mouse as it always was
 #define CURSOR_SHOWN	1	// the system's cursor, its moves and clicks to whoever has the mouse
 #define CURSOR_CONSOLE	2	// the system's cursor over the console (maybe smaller), nothing sent
+#define CURSOR_HIDDEN	3	// the mouse as in the game, what is held stays held, the cursor comes back
 
 qboolean CL_CursorLoad( const char *back, const char *front, const float *tint, int size );
 const cursorImage_t *CL_CursorImage( qboolean console );
-void CL_CursorShow( vmIndex_t vm, qboolean on );
+void CL_CursorShow( vmIndex_t vm, int show );
 void CL_CursorShutdown( vmIndex_t vm );
 int CL_PointerWanted( qboolean consoleFrees );
 void CL_CursorScale( int width, int height, float *scaleX, float *scaleY, float *biasX, float *biasY );

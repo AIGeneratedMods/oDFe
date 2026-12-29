@@ -11,6 +11,11 @@ picture is the ui's (trap_Cursor_Image_ODFE), or the system's arrow. Until the
 ui gave one nothing changes, and a module that does not ask draws its own as
 it always did.
 
+trap_Cursor_Show_ODFE( 2 ) hides the cursor for a while, to turn a view with a
+button held: the mouse moves as in the game, with no edge to stop at, what is
+held stays held, and with 1 the cursor is back where it was. (0 takes it away
+for good, and lets go of what is held.)
+
 Each system's input code (win_input.c, sdl_input.c) does the rest: it lets the
 mouse go while CL_PointerWanted() says so, shows CL_CursorImage(), and sends
 the moves as before, so that the module is told when to look. The console is
@@ -25,7 +30,7 @@ the console takes neither moves nor clicks.
 
 static struct {
 	qboolean		ready;		// the ui gave a picture, or chose the arrow
-	qboolean		want[VM_COUNT];
+	int				want[VM_COUNT];	// CURSOR_NONE, CURSOR_SHOWN or CURSOR_HIDDEN
 	cursorImage_t	image;
 	cursorImage_t	console;	// over the console: no larger than con_cursorSize
 
@@ -379,16 +384,16 @@ const cursorImage_t *CL_CursorImage( qboolean console ) {
 
 
 // trap_Cursor_Show_ODFE: the module wants the system's cursor while it has the mouse
-void CL_CursorShow( vmIndex_t vm, qboolean on ) {
+void CL_CursorShow( vmIndex_t vm, int show ) {
 	if ( vm >= 0 && vm < VM_COUNT ) {
-		cursor.want[vm] = on;
+		cursor.want[vm] = show == 2 ? CURSOR_HIDDEN : show ? CURSOR_SHOWN : CURSOR_NONE;
 	}
 }
 
 
 // the module is gone: what it asked for goes with it, and with the ui the picture
 void CL_CursorShutdown( vmIndex_t vm ) {
-	CL_CursorShow( vm, qfalse );
+	CL_CursorShow( vm, 0 );
 	if ( vm == VM_UI ) {
 		CL_CursorFree();
 		cursor.ready = qfalse;
@@ -403,12 +408,12 @@ CL_PointerWanted
 CURSOR_SHOWN: whoever has the mouse now (as CL_MouseEvent sends it) asked for
 the system's cursor. CURSOR_CONSOLE: the console is open where the cursor was,
 or where the mouse is let go for it (consoleFrees: a window, two screens): the
-cursor stays the game's, but the console takes neither moves nor clicks
+cursor stays the game's, but the console takes neither moves nor clicks.
+CURSOR_HIDDEN: it asked for the cursor to be hidden for a while
 =================
 */
 int CL_PointerWanted( qboolean consoleFrees ) {
-	int			catcher;
-	qboolean	wanted;
+	int			catcher, wanted;
 
 	if ( !cursor.ready ) {
 		return CURSOR_NONE;
@@ -419,12 +424,12 @@ int CL_PointerWanted( qboolean consoleFrees ) {
 	} else if ( catcher & KEYCATCH_CGAME ) {
 		wanted = cursor.want[VM_CGAME];
 	} else {
-		wanted = CL_DemoPointer();
+		wanted = CL_DemoPointer() ? CURSOR_SHOWN : CURSOR_NONE;
 	}
 	if ( catcher & KEYCATCH_CONSOLE ) {
 		return wanted || consoleFrees ? CURSOR_CONSOLE : CURSOR_NONE;
 	}
-	return wanted ? CURSOR_SHOWN : CURSOR_NONE;
+	return wanted;
 }
 
 
