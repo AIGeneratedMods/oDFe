@@ -493,6 +493,7 @@ jobs:
           rm -f sig.msg sig.bin
 
       # made as a draft, which the updater does not see, and published once every file is on it
+      # (also when an earlier run stopped with the release still a draft)
       - name: Publish release
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
@@ -500,5 +501,5 @@ jobs:
           else
             gh release create "$TAG" oDFe-*.zip oDFe-*.zip.sig --draft --target "$GITHUB_SHA" \
               --title "oDFe $RELEASE" --notes "Unpack into the Quake 3 folder, or update in the game from the main menu."
-            gh release edit "$TAG" --draft=false
           fi
+          gh release edit "$TAG" --draft=false

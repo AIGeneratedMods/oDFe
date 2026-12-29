@@ -505,13 +505,6 @@ void CL_CursorShow( vmIndex_t vm, qboolean on );
 void CL_CursorShutdown( vmIndex_t vm );
 int CL_PointerWanted( qboolean consoleFrees );
 void CL_CursorScale( int width, int height, float *scaleX, float *scaleY, float *biasX, float *biasY );
-
-//
-// cl_update.c: updates of the engine and of the running mod from GitHub releases
-//
-void CL_Update_Init( void );
-void CL_Update_Frame( void );
-void CL_Update_Shutdown( void );
 int CL_CursorPos( int *xy );
 void CL_CursorWarp( int x, int y );
 
@@ -520,6 +513,13 @@ void CL_CursorWarp( int x, int y );
 qboolean IN_PointerActive( void );
 void IN_PointerPos( int *x, int *y );		// in glconfig's pixels
 void IN_PointerWarp( int x, int y );
+
+//
+// cl_update.c: updates of the engine and of the running mod from GitHub releases
+//
+void CL_Update_Init( void );
+void CL_Update_Frame( void );
+void CL_Update_Shutdown( void );
 
 void CL_InitDownloads( void );
 void CL_NextDownload( void );

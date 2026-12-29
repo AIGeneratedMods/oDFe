@@ -742,6 +742,12 @@ static void Upd_Frame( updJob_t *u )
 		return;
 	}
 
+	// an empty answer: libcurl never called Upd_Write()
+	if ( !u->buf ) {
+		Upd_Fail( u, "the server sent nothing" );
+		return;
+	}
+
 	switch ( u->stage ) {
 		case STAGE_LIST: Upd_FinishList( u ); break;
 		case STAGE_SIG: Upd_FinishSig( u ); break;
@@ -982,10 +988,27 @@ static const char *Upd_PrepareEngine( updJob_t *u )
 }
 
 
+// the folder of the running executable (not the working folder: on macOS Sys_Pwd() is that)
+static const char *Upd_ExeDir( void )
+{
+	static char dir[MAX_OSPATH];
+	const char *exe = Sys_ExePath();
+
+	if ( !dir[0] ) {
+		if ( strchr( exe, '/' ) || strchr( exe, '\\' ) ) {
+			Upd_Folder( dir, sizeof( dir ), exe );
+		} else {
+			Q_strncpyz( dir, Sys_Pwd(), sizeof( dir ) );	// started by a bare name (a debug build on Unix)
+		}
+	}
+	return dir;
+}
+
+
 // next to the running executable
 static void Upd_ExePath( char *out, int size, const char *name, const char *ext )
 {
-	Com_sprintf( out, size, "%s%c%s%s", Sys_Pwd(), PATH_SEP, name, ext );
+	Com_sprintf( out, size, "%s%c%s%s", Upd_ExeDir(), PATH_SEP, name, ext );
 }
 
 
@@ -1128,9 +1151,10 @@ static void Upd_CleanupEngine( void )
 	int e, i, n;
 
 	for ( e = 0; e < ARRAY_LEN( ext ); e++ ) {
-		char **list = Sys_ListFiles( Sys_Pwd(), ext[e], NULL, &n, qfalse );
+		char **list = Sys_ListFiles( Upd_ExeDir(), ext[e], NULL, &n, qfalse );
 		for ( i = 0; i < n; i++ ) {
-			if ( !Q_stricmpn( list[i], "oDFe", 4 ) ) {
+			// not the list of the others, read below
+			if ( !Q_stricmpn( list[i], "oDFe", 4 ) && Q_stricmp( list[i], UPD_ENGINE_OLD_LIST ) ) {
 				Upd_ExePath( path, sizeof( path ), list[i], "" );
 				remove( path );
 			}
