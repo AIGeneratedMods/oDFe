@@ -1145,7 +1145,9 @@ static const char *Upd_PrepareMod( updJob_t *u )
 	}
 	zip = unzOpen( u->pakPath );
 	if ( zip ) {
-		if ( unzLocateFile( zip, UPD_DESCRIPTOR, UNZ_NOTCASESENSITIVE ) == UNZ_OK && unzOpenCurrentFile( zip ) == UNZ_OK ) {
+		// unzOpen leaves no current file (Quake3e took its unzGoToFirstFile out), and unzLocateFile then may not look
+		if ( unzGoToFirstFile( zip ) == UNZ_OK && unzLocateFile( zip, UPD_DESCRIPTOR, UNZ_NOTCASESENSITIVE ) == UNZ_OK
+			&& unzOpenCurrentFile( zip ) == UNZ_OK ) {
 			n = unzReadCurrentFile( zip, text, sizeof( text ) - 1 );
 			unzCloseCurrentFile( zip );
 		}
