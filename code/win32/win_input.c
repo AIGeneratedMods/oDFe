@@ -1260,9 +1260,10 @@ static void IN_PointerOn( int mode ) {
 
 // hide: for a while (CURSOR_HIDDEN)
 static void IN_PointerOff( qboolean hide ) {
-	if ( s_ptr.hidden && !hide ) {
+	int held;
+
+	if ( !hide ) {
 		s_ptr.hidden = qfalse;
-		s_wmv.oldButtonState = 0;	// (raw input did not keep it)
 	}
 	if ( !s_ptr.on ) {
 		return;
@@ -1280,8 +1281,11 @@ static void IN_PointerOff( qboolean hide ) {
 		s_ptr.hidden = GetCursorPos( &s_ptr.back );
 		return;
 	}
-	// what is held is let go
+	// what is held is let go; the window's next message still has it down, which is no
+	// new press
+	held = s_wmv.oldButtonState;
 	IN_Win32MouseEvent( 0 );
+	s_wmv.oldButtonState = held;
 	SetCursor( LoadCursor( NULL, IDC_ARROW ) );
 }
 

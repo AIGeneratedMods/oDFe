@@ -1571,8 +1571,11 @@ void IN_Frame( void )
 		IN_PointerOn( pointer );
 		return;
 	}
-	if ( pointer == CURSOR_HIDDEN && ptr.on )
+	if ( pointer == CURSOR_HIDDEN && ptr.on ) {
 		HandleEvents();		// (a button let go just now: IN_ActivateMouse throws the queue away)
+		if ( !gw_active )
+			return;
+	}
 	IN_PointerOff( pointer == CURSOR_HIDDEN );
 
 	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {

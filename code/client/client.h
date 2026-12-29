@@ -478,7 +478,7 @@ qboolean CL_DemoCatching( void );
 qboolean CL_DemoKeyDown( int key );
 void CL_DemoKeyUp( int key );
 qboolean CL_DemoMouseEvent( int dx, int dy );
-qboolean CL_DemoPointer( void );
+int CL_DemoPointer( void );
 void CL_DemoEventHandling( void );
 qboolean CL_DemoEscape( void );
 void CL_StopRecord_f( void );

@@ -1944,9 +1944,12 @@ void CL_DemoKeyUp( int key ) {
 
 
 // the system's cursor in place of the player's own (cl_cursor.c), while the controls
-// are shown and the right button does not scrub (that takes the moves themselves)
-qboolean CL_DemoPointer( void ) {
-	return dp.mode == DP_PLAY && dp.controls && !dp.scrub && !DP_CgameKeys();
+// are shown; hidden while the right button scrubs (that takes the moves themselves)
+int CL_DemoPointer( void ) {
+	if ( dp.mode != DP_PLAY || !dp.controls || DP_CgameKeys() ) {
+		return CURSOR_NONE;
+	}
+	return dp.scrub ? CURSOR_HIDDEN : CURSOR_SHOWN;
 }
 
 
@@ -1958,7 +1961,7 @@ static qboolean DP_Pointer( void ) {
 	int xy[2];
 
 	// (over the console too: the cursor stays the system's there)
-	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || !CL_DemoPointer() || !CL_CursorPos( xy ) ) {
+	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || CL_DemoPointer() != CURSOR_SHOWN || !CL_CursorPos( xy ) ) {
 		dp.pointer = qfalse;
 		return qfalse;
 	}

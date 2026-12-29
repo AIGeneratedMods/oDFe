@@ -424,7 +424,7 @@ int CL_PointerWanted( qboolean consoleFrees ) {
 	} else if ( catcher & KEYCATCH_CGAME ) {
 		wanted = cursor.want[VM_CGAME];
 	} else {
-		wanted = CL_DemoPointer() ? CURSOR_SHOWN : CURSOR_NONE;
+		wanted = CL_DemoPointer();
 	}
 	if ( catcher & KEYCATCH_CONSOLE ) {
 		return wanted || consoleFrees ? CURSOR_CONSOLE : CURSOR_NONE;
