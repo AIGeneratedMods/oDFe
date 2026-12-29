@@ -201,6 +201,7 @@ typedef struct {
 	qboolean controls;		// the keys and the mouse are the player's
 	float cursorX, cursorY;
 	qboolean pointer;		// the system's cursor stands for it (cl_cursor.c)
+	int ownFrame;			// the last frame that wanted one of our own
 	qboolean dragging;
 	qhandle_t cursor, cursorBack;
 	int barY;				// df_demo_bar_y, within the screen
@@ -1944,9 +1945,18 @@ void CL_DemoKeyUp( int key ) {
 
 
 // the system's cursor in place of the player's own (cl_cursor.c), while the controls
-// are shown and the right button does not scrub (that takes the moves themselves)
-qboolean CL_DemoPointer( void ) {
-	return dp.mode == DP_PLAY && dp.controls && !dp.scrub && !DP_CgameKeys();
+// are shown; hidden while the right button scrubs (that takes the moves themselves)
+int CL_DemoPointer( void ) {
+	if ( dp.mode != DP_PLAY || !dp.controls || DP_CgameKeys() ) {
+		return CURSOR_NONE;
+	}
+	return dp.scrub ? CURSOR_HIDDEN : CURSOR_SHOWN;
+}
+
+
+// the system's cursor to where the player's is
+static void DP_PointerPut( void ) {
+	CL_CursorWarp( dp.cursorX * cls.glconfig.vidWidth / 640.0f + 0.5f, dp.cursorY * cls.glconfig.vidHeight / 480.0f + 0.5f );
 }
 
 
@@ -1958,13 +1968,13 @@ static qboolean DP_Pointer( void ) {
 	int xy[2];
 
 	// (over the console too: the cursor stays the system's there)
-	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || !CL_DemoPointer() || !CL_CursorPos( xy ) ) {
+	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || CL_DemoPointer() != CURSOR_SHOWN || !CL_CursorPos( xy ) ) {
 		dp.pointer = qfalse;
 		return qfalse;
 	}
 	if ( !dp.pointer ) {
 		dp.pointer = qtrue;
-		CL_CursorWarp( dp.cursorX * xScale, dp.cursorY * yScale );
+		DP_PointerPut();
 		return qtrue;
 	}
 	dp.cursorX = xy[0] / xScale;
@@ -2217,7 +2227,14 @@ void CL_DemoDraw( void ) {
 		x = dp.cursorX - 4 * strlen( text );
 		DP_DrawString( x < 0 ? 0 : (int)x, dp.barY - 11, text, colorYellow, 8, 8 );
 	}
-	if ( pointer ) {
+	if ( pointer || dp.scrub ) {
+		return;
+	}
+	// the system's comes a frame after it is wanted, and to there: none is drawn until then
+	DP_PointerPut();
+	i = dp.ownFrame;
+	dp.ownFrame = cls.framecount;
+	if ( i < cls.framecount - 1 ) {
 		return;
 	}
 	re.SetColor( NULL );

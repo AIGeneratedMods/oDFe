@@ -509,6 +509,8 @@ static struct {
 	SDL_Cursor	*cursor;		// NULL: the arrow
 	SDL_Cursor	*conCursor;		// over the console
 	int			changes;		// of the pictures they were made from
+	qboolean	placed;			// it shows at placeX, placeY: where it was hidden, or a warp since
+	int			placeX, placeY;	// in the window's points
 } ptr = { qfalse, qfalse, qfalse, 0, 0, NULL, NULL, -1 };
 
 
@@ -605,14 +607,27 @@ static void IN_PointerOn( int mode )
 		ptr.grabbed = qtrue;
 	}
 	SDL_GetMouseState( &x, &y );
+	if ( ptr.placed ) {
+		ptr.placed = qfalse;
+		x = ptr.placeX;
+		y = ptr.placeY;
+		SDL_WarpMouseInWindow( SDL_window, x, y );
+	}
 	IN_PointerPixels( x, y, &ptr.lastX, &ptr.lastY );
 }
 
 
-static void IN_PointerOff( void )
+// hide: for a while (CURSOR_HIDDEN)
+static void IN_PointerOff( qboolean hide )
 {
+	if ( !hide )
+		ptr.placed = qfalse;
 	if ( !ptr.on )
 		return;
+	if ( hide ) {
+		SDL_GetMouseState( &ptr.placeX, &ptr.placeY );
+		ptr.placed = qtrue;
+	}
 	ptr.on = qfalse;
 	ptr.console = qfalse;
 	if ( ptr.grabbed ) {
@@ -647,9 +662,17 @@ void IN_PointerWarp( int x, int y )
 
 	SDL_GetWindowSize( SDL_window, &w, &h );
 	CL_CursorScale( w, h, &sx, &sy, &bx, &by );
+	w = x / sx + bx + 0.5f;
+	h = y / sy + by + 0.5f;
+	if ( !ptr.on ) {
+		ptr.placeX = w;
+		ptr.placeY = h;
+		ptr.placed = qtrue;
+		return;
+	}
 	ptr.lastX = x;
 	ptr.lastY = y;
-	SDL_WarpMouseInWindow( SDL_window, x / sx + bx, y / sy + by );
+	SDL_WarpMouseInWindow( SDL_window, w, h );
 }
 
 
@@ -1537,7 +1560,7 @@ void IN_Frame( void )
 #endif
 
 	if ( !gw_active ) {
-		IN_PointerOff();
+		IN_PointerOff( qfalse );
 		IN_DeactivateMouse();
 		return;
 	}
@@ -1549,12 +1572,19 @@ void IN_Frame( void )
 	// the system's cursor: the mouse is let go (it is not grabbed, so in_nograb has it
 	// too, and the cursor may leave the window); the console keeps it, as the game's
 	pointer = mouseAvailable ? CL_PointerWanted( consoleFrees ) : CURSOR_NONE;
-	if ( pointer != CURSOR_NONE ) {
+	if ( pointer == CURSOR_HIDDEN && in_nograb->integer )
+		pointer = CURSOR_SHOWN;		// (without it there is no mouse)
+	if ( pointer == CURSOR_SHOWN || pointer == CURSOR_CONSOLE ) {
 		IN_DeactivateMouse();
 		IN_PointerOn( pointer );
 		return;
 	}
-	IN_PointerOff();
+	if ( pointer == CURSOR_HIDDEN && ptr.on ) {
+		HandleEvents();		// (a button let go just now: IN_ActivateMouse throws the queue away)
+		if ( !gw_active )
+			return;
+	}
+	IN_PointerOff( pointer == CURSOR_HIDDEN );
 
 	if ( ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && consoleFrees ) {
 		IN_DeactivateMouse();
@@ -1684,7 +1714,7 @@ void IN_Shutdown( void )
 {
 	SDL_StopTextInput();
 
-	IN_PointerOff();
+	IN_PointerOff( qfalse );
 	IN_FreeCursor();
 	IN_DeactivateMouse();
 
