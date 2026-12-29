@@ -196,7 +196,7 @@ typedef enum {
 	CG_KEY_CHAREVENTS = 810,
 
 	// the OS cursor (cl_cursor.c), as the ui's: the picture is the ui's
-	CG_CURSOR_SHOW = 821,	// ( on ): the system's cursor while the cgame has the keys and the mouse
+	CG_CURSOR_SHOW = 821,	// ( show ): 1 the system's cursor while the cgame has the keys and the mouse, 2 hidden for a while, 0 none
 	CG_CURSOR_POS,			// ( int xy[2] ): 1 and where it is, in glconfig's pixels; 0 while the cgame draws its own
 	CG_CURSOR_WARP,			// ( x, y ): it goes there
 

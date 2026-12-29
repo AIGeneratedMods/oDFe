@@ -142,7 +142,7 @@ typedef struct {
 
 	// df_demo_player 2: more is said
 	int check;
-	int backFrames, backCost;
+	int backFrames, backCost, backWorst;
 	int planStep, planPausedAt;
 	qhandle_t planPic;		// dp_plan's pic:
 	int frames;				// drawn since the player has the demo
@@ -201,6 +201,7 @@ typedef struct {
 	qboolean controls;		// the keys and the mouse are the player's
 	float cursorX, cursorY;
 	qboolean pointer;		// the system's cursor stands for it (cl_cursor.c)
+	int ownFrame;			// the last frame that wanted one of our own
 	qboolean dragging;
 	qhandle_t cursor, cursorBack;
 	int barY;				// df_demo_bar_y, within the screen
@@ -1266,7 +1267,8 @@ void CL_DemoCGameShutdown( void ) {
 		}
 	}
 	if ( dp.check ) {
-		Com_Printf( "demo player: backwards: %i frames, %i ms spent going back\n", dp.backFrames, dp.backCost );
+		Com_Printf( "demo player: backwards: %i frames, %i ms spent going back, %i ms in the slowest\n",
+			dp.backFrames, dp.backCost, dp.backWorst );
 	}
 	if ( dp.seen && ( dp.check || df_demo_player->integer < 0 ) ) {
 		Com_Printf( "demo player: the cgame was given %i snapshots (%i) and %i commands (%i)\n",
@@ -1311,9 +1313,16 @@ open across a seek.
 */
 
 // how close together the states are made there: close just behind where a seek back goes,
-// for playing backwards from there on
+// for playing backwards from there on. Played backwards, every frame is such a seek and
+// makes only the one or two nearest behind it: the next frames need those, and all of two
+// seconds made in one frame are a frame the eye sees. (Twice the spacing, not once: a state
+// has to be that far from the one just passed too, which leaves a frame at slow speed no
+// snapshot to make it at, and the frames after it run the same long way again.)
 static int DP_Spacing( int time ) {
-	if ( dp.seeking && dp.fine && time <= dp.seekTarget && dp.seekTarget - time < DEMO_STATE_MSEC ) {
+	int behind;
+
+	behind = dp.quietSeek ? 2 * DEMO_FINE_MSEC : DEMO_STATE_MSEC;
+	if ( dp.seeking && dp.fine && time <= dp.seekTarget && dp.seekTarget - time < behind ) {
 		return DEMO_FINE_MSEC;
 	}
 	return DEMO_STATE_MSEC;
@@ -1944,9 +1953,18 @@ void CL_DemoKeyUp( int key ) {
 
 
 // the system's cursor in place of the player's own (cl_cursor.c), while the controls
-// are shown and the right button does not scrub (that takes the moves themselves)
-qboolean CL_DemoPointer( void ) {
-	return dp.mode == DP_PLAY && dp.controls && !dp.scrub && !DP_CgameKeys();
+// are shown; hidden while the right button scrubs (that takes the moves themselves)
+int CL_DemoPointer( void ) {
+	if ( dp.mode != DP_PLAY || !dp.controls || DP_CgameKeys() ) {
+		return CURSOR_NONE;
+	}
+	return dp.scrub ? CURSOR_HIDDEN : CURSOR_SHOWN;
+}
+
+
+// the system's cursor to where the player's is
+static void DP_PointerPut( void ) {
+	CL_CursorWarp( dp.cursorX * cls.glconfig.vidWidth / 640.0f + 0.5f, dp.cursorY * cls.glconfig.vidHeight / 480.0f + 0.5f );
 }
 
 
@@ -1958,13 +1976,13 @@ static qboolean DP_Pointer( void ) {
 	int xy[2];
 
 	// (over the console too: the cursor stays the system's there)
-	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || !CL_DemoPointer() || !CL_CursorPos( xy ) ) {
+	if ( ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) || CL_DemoPointer() != CURSOR_SHOWN || !CL_CursorPos( xy ) ) {
 		dp.pointer = qfalse;
 		return qfalse;
 	}
 	if ( !dp.pointer ) {
 		dp.pointer = qtrue;
-		CL_CursorWarp( dp.cursorX * xScale, dp.cursorY * yScale );
+		DP_PointerPut();
 		return qtrue;
 	}
 	dp.cursorX = xy[0] / xScale;
@@ -2217,7 +2235,14 @@ void CL_DemoDraw( void ) {
 		x = dp.cursorX - 4 * strlen( text );
 		DP_DrawString( x < 0 ? 0 : (int)x, dp.barY - 11, text, colorYellow, 8, 8 );
 	}
-	if ( pointer ) {
+	if ( pointer || dp.scrub ) {
+		return;
+	}
+	// the system's comes a frame after it is wanted, and to there: none is drawn until then
+	DP_PointerPut();
+	i = dp.ownFrame;
+	dp.ownFrame = cls.framecount;
+	if ( i < cls.framecount - 1 ) {
 		return;
 	}
 	re.SetColor( NULL );
@@ -2328,7 +2353,11 @@ static void DP_Back( int ms ) {
 	if ( dp.seeking ) {
 		DP_SeekStep( 0 );
 	}
-	dp.backCost += Sys_Milliseconds() - start;
+	start = Sys_Milliseconds() - start;
+	dp.backCost += start;
+	if ( start > dp.backWorst ) {
+		dp.backWorst = start;
+	}
 	dp.backFrames++;
 	dp.quietSeek = qfalse;
 	dp.frac = frac;

@@ -137,7 +137,7 @@ typedef enum {
 	// the OS cursor (cl_cursor.c), at numbers of their own so that calls added above do
 	// not move them (a ui finds them by name: UI_GetValue)
 	UI_CURSOR_IMAGE = 820,	// ( back, front, tint[4], size ): qtrue if made; back NULL or "": the system's arrow
-	UI_CURSOR_SHOW,			// ( on ): the system's cursor while the ui has the mouse
+	UI_CURSOR_SHOW,			// ( show ): 1 the system's cursor while the ui has the mouse, 2 hidden for a while, 0 none
 	UI_CURSOR_POS,			// ( int xy[2] ): 1 and where it is, in glconfig's pixels; 0 while the ui draws its own
 	UI_CURSOR_WARP,			// ( x, y ): it goes there
 

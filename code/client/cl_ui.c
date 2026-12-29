@@ -1209,7 +1209,7 @@ static intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return CL_CursorLoad( VMA(1), VMA(2), VMA(3), args[4] );
 
 	case UI_CURSOR_SHOW:
-		CL_CursorShow( VM_UI, args[1] != 0 );
+		CL_CursorShow( VM_UI, args[1] );
 		return 0;
 
 	case UI_CURSOR_POS:
