@@ -1280,7 +1280,8 @@ static void CL_VoiceList_f( void ) {
 		if ( !CL_VoicePlayerHere( n ) ) {
 			continue;
 		}
-		Com_Printf( "%3i %7s %5s %6.2f %s\n", n, CL_VoiceTalking( n ) ? "yes" : "",
+		// (your own voice is not sent back to you: your row says whether it goes out)
+		Com_Printf( "%3i %7s %5s %6.2f %s\n", n, n == clc.clientNum ? ( vmic.sending ? "sending" : "" ) : CL_VoiceTalking( n ) ? "yes" : "",
 			CL_VoiceMuted( n ) ? "yes" : "", vnet.volume[ n ], CL_VoicePlayerName( n ) );
 	}
 }
