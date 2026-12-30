@@ -329,15 +329,19 @@ static void CL_WriteAVIHeader( void )
 }
 
 
+/*
+The format is pasted into a shell command: allow only what encoder options need
+(letters, digits, spaces and + - _ = : , .), so it can name no path, quote,
+variable or second command.
+*/
 static qboolean CL_ValidatePipeFormat( const char *s )
 {
-	while ( *s != '\0' ) 
+	while ( *s != '\0' )
 	{
-		if ( *s == '.' && *(s+1) == '.' && ( *(s+2) == '/' || *(s+2) == '\\' ) )
+		if ( !( ( *s >= 'a' && *s <= 'z' ) || ( *s >= 'A' && *s <= 'Z' ) || ( *s >= '0' && *s <= '9' )
+			|| *s == ' ' || *s == '+' || *s == '-' || *s == '_' || *s == '=' || *s == ':' || *s == ',' || *s == '.' ) )
 			return qfalse;
-		if ( *s == ':' && *(s+1) == ':' )
-			return qfalse;
-		if ( *s == '>' || *s == '|' || *s == '&' )
+		if ( *s == '.' && *(s+1) == '.' )
 			return qfalse;
 		s++;
 	}
@@ -379,7 +383,8 @@ qboolean CL_OpenAVIForWriting( const char *fileName, qboolean pipe, qboolean reo
 		const char *ospath;
 
 		if ( !CL_ValidatePipeFormat( cl_aviPipeFormat->string ) ) {
-			Com_Printf( S_COLOR_YELLOW "Invalid pipe format: %s\n", cl_aviPipeFormat->string );
+			Com_Printf( S_COLOR_YELLOW "Invalid pipe format: %s\n"
+				"cl_aviPipeFormat may hold only letters, digits, spaces and + - _ = : , .\n", cl_aviPipeFormat->string );
 			return qfalse;
 		}
 

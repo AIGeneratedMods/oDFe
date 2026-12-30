@@ -545,6 +545,8 @@ jobs:
               echo "::error::$TAG is published already: a release is never replaced, raise the version"
               exit 1
             fi
+            # (the draft may be an older commit's: its tag is made at this one's)
+            gh release edit "$TAG" --target "$GITHUB_SHA"
             gh release upload "$TAG" oDFe-*.zip oDFe-*.zip.sig --clobber
           else
             gh release create "$TAG" oDFe-*.zip oDFe-*.zip.sig --draft --target "$GITHUB_SHA" \
