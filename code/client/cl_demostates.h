@@ -35,7 +35,16 @@ typedef struct {
 } dsState_t;
 
 typedef struct {
+	int		first, words;
+} dsPart_t;
+
+#define DS_MAX_SKIPS	8
+
+typedef struct {
 	int			words;			// of the memory
+	dsPart_t	parts[DS_MAX_SKIPS + 1];	// what of it is in the states, in order
+	int			numParts;
+	int			kept;			// words of them together
 	int			*base;			// the first state, whole
 	int			baseTime;
 	int			baseInfo[2];
@@ -51,7 +60,9 @@ typedef struct {
 	int			maxDiff;
 } demoStates_t;
 
-int		DS_Init( demoStates_t *ds, const int *mem, int words, int time, int info0, int info1 );
+// skips: what of the memory no state has, in order and apart
+int		DS_Init( demoStates_t *ds, const int *mem, int words, const dsPart_t *skips, int numSkips,
+			int time, int info0, int info1 );
 void	DS_Free( demoStates_t *ds );
 int		DS_Find( const demoStates_t *ds, int time );		// the last at or before the time; -1: the first
 int		DS_Time( const demoStates_t *ds, int index );		// -1: the first's

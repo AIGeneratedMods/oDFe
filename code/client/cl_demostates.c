@@ -36,6 +36,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // away. A state told from one that goes is told from that one's ref instead: the two
 // differences are put together, which needs no memory to be made.
 //
+// Parts of the memory can be left out (DS_Init's skips): they are neither looked at nor
+// written, here and in the cgame's memory alike. (The base and the cache have room for them
+// all the same, so that a word has one number everywhere; it is not touched.)
+//
 // Nothing of the engine is used, so that a test can be built of this file alone.
 
 #include <stdlib.h>
@@ -96,16 +100,47 @@ const int *DS_Info( const demoStates_t *ds, int index ) {
 }
 
 
-int DS_Init( demoStates_t *ds, const int *mem, int words, int time, int info0, int info1 ) {
+static void DS_Copy( const demoStates_t *ds, int *to, const int *from ) {
+	const dsPart_t *part;
+
+	for ( part = ds->parts; part < ds->parts + ds->numParts; part++ ) {
+		memcpy( to + part->first, from + part->first, part->words * 4 );
+	}
+}
+
+
+static void DS_AddPart( demoStates_t *ds, int first, int end ) {
+	if ( end > first ) {
+		ds->parts[ ds->numParts ].first = first;
+		ds->parts[ ds->numParts ].words = end - first;
+		ds->numParts++;
+		ds->kept += end - first;
+	}
+}
+
+
+int DS_Init( demoStates_t *ds, const int *mem, int words, const dsPart_t *skips, int numSkips,
+		int time, int info0, int info1 ) {
+	int i, at;
+
 	memset( ds, 0, sizeof( *ds ) );
+	if ( numSkips > DS_MAX_SKIPS ) {
+		return 0;
+	}
+	at = 0;
+	for ( i = 0; i < numSkips && skips[i].first < words; i++ ) {
+		DS_AddPart( ds, at, skips[i].first );
+		at = skips[i].first + skips[i].words;
+	}
+	DS_AddPart( ds, at, words );
 	ds->base = malloc( words * 4 );
 	ds->cache = malloc( words * 4 );
 	if ( !ds->base || !ds->cache ) {
 		DS_Free( ds );
 		return 0;
 	}
-	memcpy( ds->base, mem, words * 4 );
-	memcpy( ds->cache, mem, words * 4 );
+	DS_Copy( ds, ds->base, mem );
+	DS_Copy( ds, ds->cache, mem );
 	ds->words = words;
 	ds->baseTime = time;
 	ds->baseInfo[0] = info0;
@@ -138,13 +173,24 @@ void DS_Free( demoStates_t *ds ) {
 // is made in a frame that is shown, and little of the memory has changed (a block that
 // is all the same is passed at once)
 static int DS_Diff( demoStates_t *ds, const int *mem, const int *ref ) {
-	int i, n, run, end, *out;
+	int i, n, run, end, part, last, *out;
 
 	n = 0;
 	run = -1;
 	out = ds->diff;
-	for ( i = 0; i < ds->words; ) {
-		end = i + DS_BLOCK < ds->words ? i + DS_BLOCK : ds->words;
+	part = -1;
+	last = 0;
+	for ( i = 0; ; ) {
+		if ( i == last ) {
+			// the next part
+			if ( ++part == ds->numParts ) {
+				break;
+			}
+			i = ds->parts[part].first;
+			last = i + ds->parts[part].words;
+			run = -1;
+		}
+		end = i + DS_BLOCK < last ? i + DS_BLOCK : last;
 		if ( !memcmp( mem + i, ref + i, ( end - i ) * 4 ) ) {
 			run = -1;
 			i = end;
@@ -217,7 +263,7 @@ int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) 
 	n = -1;
 	if ( ds->cacheValid && ds->cacheTime != DS_BASE && ds->cacheTime < time ) {
 		n = DS_Diff( ds, mem, ds->cache );
-		if ( n >= 0 && DS_ChainWords( ds, DS_IndexOf( ds, ds->cacheTime ) ) + n <= ds->words ) {
+		if ( n >= 0 && DS_ChainWords( ds, DS_IndexOf( ds, ds->cacheTime ) ) + n <= ds->kept ) {
 			refTime = ds->cacheTime;
 		} else {
 			n = -1;
@@ -264,7 +310,7 @@ int DS_Save( demoStates_t *ds, const int *mem, int time, int info0, int info1 ) 
 	if ( atHand ) {
 		DS_Apply( ds->cache, state->data, n );
 	} else {
-		memcpy( ds->cache, mem, ds->words * 4 );
+		DS_Copy( ds, ds->cache, mem );
 	}
 	ds->cacheTime = time;
 	ds->cacheValid = 1;
@@ -312,18 +358,18 @@ int DS_Restore( demoStates_t *ds, int index, int *mem ) {
 			if ( i < depth ) {
 				from = i;
 			} else {
-				memcpy( ds->cache, ds->base, ds->words * 4 );
+				DS_Copy( ds, ds->cache, ds->base );
 			}
 		}
 	} else {
-		memcpy( ds->cache, ds->base, ds->words * 4 );
+		DS_Copy( ds, ds->cache, ds->base );
 	}
 	for ( i = from - 1; i >= 0; i-- ) {
 		DS_Apply( ds->cache, ds->states[ ds->chain[i] ].data, ds->states[ ds->chain[i] ].words );
 	}
 	ds->cacheTime = index < 0 ? DS_BASE : ds->states[index].time;
 	ds->cacheValid = 1;
-	memcpy( mem, ds->cache, ds->words * 4 );
+	DS_Copy( ds, mem, ds->cache );
 	return 1;
 }
 
