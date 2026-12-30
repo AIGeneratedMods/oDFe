@@ -385,6 +385,12 @@ void SV_Heartbeat_f( void );
 client_t *SV_GetPlayerByHandle( void );
 
 //
+// sv_voice.c
+//
+void SV_VoiceInit( void );
+qboolean SV_VoicePacket( const netadr_t *from, const msg_t *msg );
+
+//
 // sv_snapshot.c
 //
 void SV_AddServerCommand( client_t *client, const char *cmd );

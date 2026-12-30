@@ -579,6 +579,7 @@ static void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 			CL_CGameRendering( stereoFrame );
 			CL_DemoDraw();		// the demo player's bar (cl_demo.c)
 			SCR_DrawDemoRecording();
+			CL_VoiceDraw();		// who talks (cl_voice.c)
 #ifdef USE_VOIP
 			SCR_DrawVoipMeter();
 #endif

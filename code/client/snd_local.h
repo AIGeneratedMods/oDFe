@@ -199,6 +199,11 @@ extern cvar_t *s_testsound;
 
 qboolean S_LoadSound( sfx_t *sfx );
 
+// snd_voice.c
+void S_VoicePaint( portable_samplepair_t *pb, int start, int end );
+void S_VoiceStopAll( void );
+void S_VoiceShutdown( void );
+
 void		SND_free(sndBuffer *v);
 sndBuffer*	SND_malloc( void );
 void		SND_setup( void );

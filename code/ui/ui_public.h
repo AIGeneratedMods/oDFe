@@ -141,6 +141,10 @@ typedef enum {
 	UI_CURSOR_POS,			// ( int xy[2] ): 1 and where it is, in glconfig's pixels; 0 while the ui draws its own
 	UI_CURSOR_WARP,			// ( x, y ): it goes there
 
+	// voice chat (cl_voice.c), as the cgame's CG_VOICE_STATE (cg_public.h has what it fills)
+	UI_VOICE_STATE = 830,	// ( version, int *state, count ): how many were filled
+	UI_VOICE_DEVICES,		// ( char *buf, size ): the microphones' names, one a line; their count, -1: no input
+
 } uiImport_t;
 
 typedef enum {

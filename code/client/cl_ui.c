@@ -796,6 +796,16 @@ static qboolean UI_GetValue( char* value, int valueSize, const char* key ) {
 		return qtrue;
 	}
 
+	// voice chat (cl_voice.c)
+	if ( !Q_stricmp( key, "trap_Voice_State_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_VOICE_STATE );
+		return qtrue;
+	}
+	if ( !Q_stricmp( key, "trap_Voice_Devices_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", UI_VOICE_DEVICES );
+		return qtrue;
+	}
+
 	return qfalse;
 }
 
@@ -1219,6 +1229,26 @@ static intptr_t CL_UISystemCalls( intptr_t *args ) {
 	case UI_CURSOR_WARP:
 		CL_CursorWarp( args[1], args[2] );
 		return 0;
+
+	case UI_VOICE_STATE:
+		if ( args[3] <= 0 ) {
+			return 0;
+		}
+		if ( args[3] > VOICE_STATE_COUNT ) {
+			args[3] = VOICE_STATE_COUNT;
+		}
+		VM_CHECKBOUNDS( uivm, args[2], args[3] * sizeof( int ) );
+		return CL_VoiceState( args[1], VMA(2), args[3] );
+
+	case UI_VOICE_DEVICES:
+		if ( args[2] <= 0 ) {
+			return 0;
+		}
+		if ( args[2] > 16384 ) {
+			args[2] = 16384;
+		}
+		VM_CHECKBOUNDS( uivm, args[1], args[2] );
+		return CL_VoiceDevices( VMA(1), args[2] );
 
 	default:
 		Com_Error( ERR_DROP, "Bad UI system trap: %ld", (long int) args[0] );

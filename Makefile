@@ -228,6 +228,8 @@ BLIBDIR=$(MOUNT_DIR)/botlib
 JPDIR=$(MOUNT_DIR)/libjpeg
 OGGDIR=$(MOUNT_DIR)/libogg
 VORBISDIR=$(MOUNT_DIR)/libvorbis
+OPUSDIR=$(MOUNT_DIR)/libopus
+RNNOISEDIR=$(MOUNT_DIR)/librnnoise
 
 bin_path=$(shell which $(1) 2> /dev/null)
 
@@ -717,6 +719,22 @@ $(echo_cmd) "CC $<"
 $(Q)$(CC) $(CFLAGS) -o $@ -c $<
 endef
 
+# voice chat's libraries: their own headers only, no warnings of theirs, and no
+# -ffast-math (they test for NaNs and count on IEEE rounding)
+OPUS_CFLAGS = -DOPUS_BUILD -DHAVE_LRINTF -DFLOATING_POINT -DFLOAT_APPROX -DUSE_ALLOCA \
+  -I$(OPUSDIR)/include -I$(OPUSDIR)/celt -I$(OPUSDIR)/silk -I$(OPUSDIR)/silk/float -I$(OPUSDIR)/src
+RNNOISE_CFLAGS = -I$(RNNOISEDIR)/include -I$(RNNOISEDIR)/src
+
+define DO_OPUS_CC
+$(echo_cmd) "OPUS_CC $<"
+$(Q)$(CC) $(OPUS_CFLAGS) $(CFLAGS) -fno-fast-math -w -o $@ -c $<
+endef
+
+define DO_RNNOISE_CC
+$(echo_cmd) "RNNOISE_CC $<"
+$(Q)$(CC) $(RNNOISE_CFLAGS) $(CFLAGS) -fno-fast-math -w -o $@ -c $<
+endef
+
 define DO_CC_QVM
 $(echo_cmd) "CC_QVM $<"
 $(Q)$(CC) $(CFLAGS) -fno-fast-math -o $@ -c $<
@@ -840,6 +858,10 @@ endif
 ifeq ($(USE_SYSTEM_VORBIS),0)
 	@if [ ! -d $(B)/client/vorbis ];then $(MKDIR) $(B)/client/vorbis;fi
 endif
+	@if [ ! -d $(B)/client/opus/silk/float ];then $(MKDIR) $(B)/client/opus/silk/float;fi
+	@if [ ! -d $(B)/client/opus/celt ];then $(MKDIR) $(B)/client/opus/celt;fi
+	@if [ ! -d $(B)/client/opus/src ];then $(MKDIR) $(B)/client/opus/src;fi
+	@if [ ! -d $(B)/client/rnnoise ];then $(MKDIR) $(B)/client/rnnoise;fi
 	@if [ ! -d $(B)/rend1 ];then $(MKDIR) $(B)/rend1;fi
 	@if [ ! -d $(B)/rend2 ];then $(MKDIR) $(B)/rend2;fi
 	@if [ ! -d $(B)/rend2/glsl ];then $(MKDIR) $(B)/rend2/glsl;fi
@@ -1192,6 +1214,27 @@ ifeq ($(USE_OGG_VORBIS),1)
     $(B)/client/snd_codec_ogg.o
 endif
 
+# voice chat: Opus (libopus, as released) and RNNoise (librnnoise)
+OPUSOBJ = $(patsubst $(OPUSDIR)/%.c,$(B)/client/opus/%.o,$(wildcard \
+  $(OPUSDIR)/celt/*.c $(OPUSDIR)/silk/*.c $(OPUSDIR)/silk/float/*.c $(OPUSDIR)/src/*.c))
+
+RNNOISEOBJ = \
+  $(B)/client/rnnoise/denoise.o \
+  $(B)/client/rnnoise/rnn.o \
+  $(B)/client/rnnoise/pitch.o \
+  $(B)/client/rnnoise/kiss_fft.o \
+  $(B)/client/rnnoise/celt_lpc.o \
+  $(B)/client/rnnoise/nnet.o \
+  $(B)/client/rnnoise/nnet_default.o \
+  $(B)/client/rnnoise/parse_lpcnet_weights.o \
+  $(B)/client/rnnoise/rnnoise_data.o \
+  $(B)/client/rnnoise/rnnoise_tables.o
+
+Q3OBJ += $(OPUSOBJ) $(RNNOISEOBJ) \
+  $(B)/client/cl_voice.o \
+  $(B)/client/snd_voice.o \
+  $(B)/client/sv_voice.o
+
 ifneq ($(USE_RENDERER_DLOPEN),1)
   ifeq ($(USE_VULKAN),1)
     Q3OBJ += $(Q3RENDVOBJ)
@@ -1253,7 +1296,8 @@ ifdef MINGW
     $(B)/client/win_main.o \
     $(B)/client/win_shared.o \
     $(B)/client/win_syscon.o \
-    $(B)/client/win_resource.o
+    $(B)/client/win_resource.o \
+    $(B)/client/win_voice.o
 
 ifeq ($(USE_SDL),1)
     Q3OBJ += \
@@ -1293,9 +1337,11 @@ ifeq ($(USE_SDL),1)
         $(B)/client/sdl_glimp.o \
         $(B)/client/sdl_gamma.o \
         $(B)/client/sdl_input.o \
-        $(B)/client/sdl_snd.o
+        $(B)/client/sdl_snd.o \
+        $(B)/client/sdl_voice.o
 else # !USE_SDL
     Q3OBJ += \
+        $(B)/client/voice_nomic.o \
         $(B)/client/linux_glimp.o \
         $(B)/client/linux_snd.o \
         $(B)/client/x11_dga.o \
@@ -1350,6 +1396,7 @@ Q3DOBJ = \
   $(B)/ded/sv_init.o \
   $(B)/ded/sv_main.o \
   $(B)/ded/sv_net_chan.o \
+  $(B)/ded/sv_voice.o \
   $(B)/ded/sv_snapshot.o \
   $(B)/ded/sv_world.o \
   \
@@ -1479,6 +1526,12 @@ $(B)/client/ogg/%.o: $(OGGDIR)/src/%.c
 
 $(B)/client/vorbis/%.o: $(VORBISDIR)/lib/%.c
 	$(DO_CC)
+
+$(B)/client/opus/%.o: $(OPUSDIR)/%.c
+	$(DO_OPUS_CC)
+
+$(B)/client/rnnoise/%.o: $(RNNOISEDIR)/src/%.c
+	$(DO_RNNOISE_CC)
 
 $(B)/client/%.o: $(SDLDIR)/%.c
 	$(DO_CC)

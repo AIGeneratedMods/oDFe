@@ -200,6 +200,10 @@ typedef enum {
 	CG_CURSOR_POS,			// ( int xy[2] ): 1 and where it is, in glconfig's pixels; 0 while the cgame draws its own
 	CG_CURSOR_WARP,			// ( x, y ): it goes there
 
+	// voice chat (cl_voice.c), at numbers of their own (a cgame finds them by name: CL_GetValue)
+	CG_VOICE_STATE = 830,	// ( version, int *state, count ): fills VOICE_STATE_*, returns how many
+	CG_VOICE_OVERLAY,		// ( show ): 0 the cgame shows who talks itself, 1 the engine does (until the next cgame)
+
 } cgameImport_t;
 
 // the demo player's calls (cl_demo.c) are given the version the cgame was written for,
@@ -222,6 +226,20 @@ typedef enum {
 #define DEMO_MARK_START				0
 #define DEMO_MARK_CHECKPOINT		1
 #define DEMO_MARK_STOP				2
+
+// voice chat's calls are given the version the VM was written for, and refuse another
+#define VOICE_API_VERSION			1
+
+// what CG_VOICE_STATE and UI_VOICE_STATE fill, in this order
+#define VOICE_STATE_ON				0	// the server relays voice and answers: talking and listening work
+#define VOICE_STATE_SENDING			1	// your voice goes out now
+#define VOICE_STATE_MIC				2	// 1 the microphone is open, -1 it could not be opened, 0 closed
+#define VOICE_STATE_LEVEL			3	// the microphone's level after processing, 0..100 (while open)
+#define VOICE_STATE_ADMIN_MUTED		4	// the server muted you
+#define VOICE_STATE_TALKING			5	// 2 ints: bits of the clients heard now, 0-31 and 32-63
+#define VOICE_STATE_MUTED			7	// 2 ints: bits of the clients you muted (voice_mute)
+#define VOICE_STATE_SPEECH			9	// how sure it is that you speak, 0..100 (while the microphone is open)
+#define VOICE_STATE_COUNT			10
 
 
 /*

@@ -59,6 +59,7 @@ static kbutton_t in_lookup, in_lookdown, in_moveleft, in_moveright;
 static kbutton_t in_strafe, in_speed;
 static kbutton_t in_up, in_down;
 static kbutton_t in_buttons[16];
+static kbutton_t in_voice;		// voice chat's push-to-talk (cl_voice.c)
 
 static cvar_t *cl_nodelta;
 
@@ -251,6 +252,13 @@ static void IN_SpeedDown(void) {IN_KeyDown(&in_speed);}
 static void IN_SpeedUp(void) {IN_KeyUp(&in_speed);}
 static void IN_StrafeDown(void) {IN_KeyDown(&in_strafe);}
 static void IN_StrafeUp(void) {IN_KeyUp(&in_strafe);}
+
+static void IN_VoiceDown(void) {IN_KeyDown(&in_voice);}
+static void IN_VoiceUp(void) {IN_KeyUp(&in_voice);}
+
+qboolean IN_VoiceTalk( void ) {
+	return in_voice.active;
+}
 
 static void IN_Button0Down(void) {IN_KeyDown(&in_buttons[0]);}
 static void IN_Button0Up(void) {IN_KeyUp(&in_buttons[0]);}
@@ -940,6 +948,8 @@ void CL_InitInput( void ) {
 	Cmd_AddCommand ("-speed", IN_SpeedUp);
 	Cmd_AddCommand ("+attack", IN_Button0Down);
 	Cmd_AddCommand ("-attack", IN_Button0Up);
+	Cmd_AddCommand ("+voice", IN_VoiceDown);
+	Cmd_AddCommand ("-voice", IN_VoiceUp);
 	Cmd_AddCommand ("+button0", IN_Button0Down);
 	Cmd_AddCommand ("-button0", IN_Button0Up);
 	Cmd_AddCommand ("+button1", IN_Button1Down);
@@ -1073,6 +1083,8 @@ void CL_ClearInput( void ) {
 	Cmd_RemoveCommand ("-speed");
 	Cmd_RemoveCommand ("+attack");
 	Cmd_RemoveCommand ("-attack");
+	Cmd_RemoveCommand ("+voice");
+	Cmd_RemoveCommand ("-voice");
 	Cmd_RemoveCommand ("+button0");
 	Cmd_RemoveCommand ("-button0");
 	Cmd_RemoveCommand ("+button1");

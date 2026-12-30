@@ -538,6 +538,21 @@ void CL_InitInput( void );
 void CL_ClearInput( void );
 void CL_SendCmd( void );
 void CL_WritePacket( int repeat );
+qboolean IN_VoiceTalk( void );		// the push-to-talk key (+voice) is held
+
+//
+// cl_voice.c: voice chat
+//
+void CL_VoiceInit( void );
+void CL_VoiceShutdown( void );
+void CL_VoiceFrame( void );
+qboolean CL_VoicePacket( const netadr_t *from, const msg_t *msg );
+void CL_VoiceDisconnect( void );
+void CL_VoicePlayerChanged( int index );
+int CL_VoiceState( int version, int *out, int count );
+int CL_VoiceDevices( char *out, int size );
+void CL_VoiceOverlay( qboolean engine );
+void CL_VoiceDraw( void );
 
 //
 // cl_keys.c

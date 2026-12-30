@@ -1219,7 +1219,10 @@ void SV_PacketEvent( const netadr_t *from, msg_t *msg ) {
 
 	// check for connectionless packet (0xffffffff) first
 	if ( *(int32_t *)msg->data == -1 ) {
-		SV_ConnectionlessPacket( from, msg );
+		// voice chat's packets carry the marker too (sv_voice.c)
+		if ( !SV_VoicePacket( from, msg ) ) {
+			SV_ConnectionlessPacket( from, msg );
+		}
 		return;
 	}
 

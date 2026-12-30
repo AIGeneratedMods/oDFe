@@ -1271,6 +1271,8 @@ qboolean CL_Disconnect( qboolean showMainMenu ) {
 		return qfalse;
 	}
 
+	CL_VoiceDisconnect();
+
 	// send a disconnect message to the server
 	// send it a few times in case one is dropped
 	if ( cls.state >= CA_CONNECTED && cls.state != CA_CINEMATIC && !clc.demoplaying ) {
@@ -2846,6 +2848,9 @@ void CL_PacketEvent( const netadr_t *from, msg_t *msg ) {
 	}
 
 	if ( *(int *)msg->data == -1 ) {
+		// voice chat's packets carry the marker too (cl_voice.c)
+		if ( CL_VoicePacket( from, msg ) )
+			return;
 		if ( CL_ConnectionlessPacket( from, msg ) )
 			clc.lastPacketTime = cls.realtime;
 		return;
@@ -3123,6 +3128,9 @@ void CL_Frame( int msec, int realMsec ) {
 	// update the screen
 	cls.framecount++;
 	SCR_UpdateScreen();
+
+	// voice chat: the microphone, and the talkers' streams before the mixer runs
+	CL_VoiceFrame();
 
 	// update audio
 	S_Update( realMsec );
@@ -3898,6 +3906,7 @@ void CL_Init( void ) {
 	cls.realtime = 0;
 
 	CL_InitInput();
+	CL_VoiceInit();
 
 	//
 	// register client variables
@@ -4170,6 +4179,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 
 	noGameRestart = quit;
 	CL_Disconnect( qfalse );
+	CL_VoiceShutdown();
 
 	// clear and mute all sounds until next registration
 	S_DisableSounds();

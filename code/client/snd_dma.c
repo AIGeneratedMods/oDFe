@@ -639,6 +639,8 @@ static void S_Base_ClearSoundBuffer( void ) {
 
 	s_rawend = 0;
 
+	S_VoiceStopAll();
+
 	if (dma.samplebits == 8)
 		clear = 0x80;
 	else
@@ -1461,6 +1463,8 @@ static void S_Base_Shutdown( void ) {
 	if ( !s_soundStarted ) {
 		return;
 	}
+
+	S_VoiceShutdown();
 
 	SNDDMA_Shutdown();
 

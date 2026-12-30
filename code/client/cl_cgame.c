@@ -233,6 +233,9 @@ static void CL_ConfigstringModified( void ) {
 		// parse serverId and other cvars
 		CL_SystemInfoChanged( qfalse );
 	}
+
+	// voice chat: a player who left takes its mute along
+	CL_VoicePlayerChanged( index );
 }
 
 
@@ -401,6 +404,7 @@ void CL_ShutdownCGame( void ) {
 	cls.cgameStarted = qfalse;
 	cls.cgameChars = qfalse;
 	CL_CursorShutdown( VM_CGAME );
+	CL_VoiceOverlay( qtrue );
 
 	if ( !cgvm ) {
 		return;
@@ -498,6 +502,17 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 
 	if ( !Q_stricmp( key, "trap_Cursor_Warp_ODFE" ) ) {
 		Com_sprintf( value, valueSize, "%i", CG_CURSOR_WARP );
+		return qtrue;
+	}
+
+	// voice chat (cl_voice.c)
+	if ( !Q_stricmp( key, "trap_Voice_State_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_VOICE_STATE );
+		return qtrue;
+	}
+
+	if ( !Q_stricmp( key, "trap_Voice_Overlay_ODFE" ) ) {
+		Com_sprintf( value, valueSize, "%i", CG_VOICE_OVERLAY );
 		return qtrue;
 	}
 
@@ -974,6 +989,20 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 
 	case CG_CURSOR_WARP:
 		CL_CursorWarp( args[1], args[2] );
+		return 0;
+
+	case CG_VOICE_STATE:
+		if ( args[3] <= 0 ) {
+			return 0;
+		}
+		if ( args[3] > VOICE_STATE_COUNT ) {
+			args[3] = VOICE_STATE_COUNT;
+		}
+		VM_CHECKBOUNDS( cgvm, args[2], args[3] * sizeof( int ) );
+		return CL_VoiceState( args[1], VMA(2), args[3] );
+
+	case CG_VOICE_OVERLAY:
+		CL_VoiceOverlay( args[1] != 0 );
 		return 0;
 
 	case CG_TRAP_GETVALUE:

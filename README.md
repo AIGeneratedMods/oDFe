@@ -15,6 +15,7 @@ Go to [Releases](../../releases) section to download latest binaries for your pl
 * optimized Vulkan renderer
 * raw mouse input support, enabled automatically instead of DirectInput(**\in_mouse 1**) if available
 * the system's own cursor for a mod's menus that ask for it, no frame of delay, the desktop's speed; over the console it stays, no larger than **\con_cursorSize** (40 pixels)
+* voice chat on servers and LAN: Opus at 48 kHz, noise suppression (RNNoise), push to talk (**+voice**) or voice activation; **\sv_voice 0** turns it off on a server; a mod can show it and its settings (trap_Voice_*_ODFE)
 * **\in_minimize** - hotkey for minimize/restore main window (win32-only, direct replacement for Q3Minimizer)
 * **\video-pipe** - to use external ffmpeg binary as an encoder for better quality and smaller output files
 * significally reworked QVM (Quake Virtual Machine)

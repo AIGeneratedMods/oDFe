@@ -39,6 +39,11 @@ void S_RawSamples (int samples, int rate, int width, int channels,
 // stop all sounds and the background track
 void S_StopAllSounds( void );
 
+// voice chat's streams (snd_voice.c): samples of VOICE_RATE, mono, by stream
+int S_VoiceQueued( int stream );
+void S_VoiceWrite( int stream, const float *pcm, int count, int leadMsec );
+void S_VoiceStop( int stream );
+
 // all continuous looping sounds must be added before calling S_Update
 void S_ClearLoopingSounds( qboolean killall );
 void S_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx );

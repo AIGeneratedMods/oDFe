@@ -722,6 +722,9 @@ void S_PaintChannels( int endtime ) {
 			}
 		}
 
+		// voice chat's talkers (snd_voice.c)
+		S_VoicePaint( paintbuffer, s_paintedtime, end );
+
 		// paint in the channels.
 		ch = s_channels;
 		for ( i = 0; i < MAX_CHANNELS ; i++, ch++ ) {

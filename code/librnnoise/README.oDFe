@@ -1,0 +1,9 @@
+RNNoise 0.2 (https://github.com/xiph/rnnoise/releases/tag/v0.2), BSD licence (COPYING),
+for voice chat's noise suppression (client/cl_voice.c).
+
+Taken from the release's tarball as it is: include/rnnoise.h, the sources the library is
+built from (src/denoise.c, rnn.c, pitch.c, kiss_fft.c, celt_lpc.c, nnet.c, nnet_default.c,
+parse_lpcnet_weights.c, rnnoise_data.c, rnnoise_tables.c), their headers and
+src/x86/x86_arch_macros.h. Left out: the run-time CPU detection (src/x86/*.c) and the tools.
+
+Added: src/os_support.h, which the release lacks though vec.h and vec_neon.h include it.
