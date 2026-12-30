@@ -474,6 +474,7 @@ void CL_DemoSeen( const snapshot_t *snap );
 void CL_DemoSeenCommand( void );
 int CL_DemoCgState( int version, int *out, int count );
 qboolean CL_DemoAddMarkRule( int version, int stat, int mask, int kind );
+qboolean CL_DemoKeep( int version, intptr_t address, int bytes );
 qboolean CL_DemoCatching( void );
 qboolean CL_DemoKeyDown( int key );
 void CL_DemoKeyUp( int key );

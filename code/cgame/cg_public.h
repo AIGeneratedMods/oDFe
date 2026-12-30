@@ -190,6 +190,7 @@ typedef enum {
 	// do not move them (a cgame finds them by name: CL_GetValue)
 	CG_DEMO_STATE = 800,
 	CG_DEMO_ADDMARKRULE,
+	CG_DEMO_KEEP = 804,		// (802 and 803 are the bar's, of a branch not merged yet)
 
 	// at a number of its own, so that calls added above do not move it (a cgame finds it
 	// by name: CL_GetValue)
@@ -222,6 +223,12 @@ typedef enum {
 #define DEMO_MARK_START				0
 #define DEMO_MARK_CHECKPOINT		1
 #define DEMO_MARK_STOP				2
+
+// CG_DEMO_KEEP ( version, address, bytes ): this part of the cgame's memory stays as it is
+// when the player goes to another time of the demo. For what does not hang on the time, as
+// what the cgame has worked out about the map: a state is made and put back in less time
+// without it, and what is being worked out goes on. Nothing in it may point to or go with
+// anything outside that does go back. To be asked for in CG_INIT; 1 if it is so
 
 
 /*

@@ -44,7 +44,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // What a cgame can add (CL_GetValue): trap_Demo_State_ODFE says what the player does in
 // the frame being drawn (the time's part of a millisecond, the speed, a catching up);
 // trap_Demo_AddMarkRule_ODFE says which bits of a stat mark a run's start, checkpoint
-// and end on the bar.
+// and end on the bar; trap_Demo_Keep_ODFE names a part of its memory that stays as it is
+// when the demo is shown at another time.
 
 #include "client.h"
 #include "../qcommon/vm_local.h"
@@ -193,6 +194,8 @@ typedef struct {
 	int numMarks;
 	dpRule_t rules[DP_MAX_RULES];		// the cgame's
 	int numRules;
+	dsPart_t keeps[DS_MAX_SKIPS];		// the cgame's memory that no state has, in order
+	int numKeeps;
 	clSnapshot_t scan;		// the last snapshot looked at for marks
 	qboolean haveScan;
 	int scanned;
@@ -885,7 +888,7 @@ static int CL_DemoSaveState( int time, int spacing, int playhead ) {
 	ds = &demo.states;
 	if ( !demo.haveStates ) {
 		demo.gameState = -1;
-		if ( !DS_Init( ds, (const int *)cgvm->dataBase, words, time, CL_DemoGameStateNow(),
+		if ( !DS_Init( ds, (const int *)cgvm->dataBase, words, dp.keeps, dp.numKeeps, time, CL_DemoGameStateNow(),
 				clc.lastExecutedServerCommand ) ) {
 			return -1;
 		}
@@ -938,6 +941,34 @@ static int CL_DemoRestoreState( int time, int from, int *at ) {
 	clc.lastExecutedServerCommand = info[1];
 	*at = DS_Time( ds, state );
 	return state + 2;
+}
+
+
+// a part of the cgame's memory that the states are to be without; not once there are some
+qboolean CL_DemoKeep( int version, intptr_t address, int bytes ) {
+	int i, first, words;
+
+	if ( version != DEMO_API_VERSION || demo.haveStates || dp.numKeeps == DS_MAX_SKIPS
+		|| !cgvm || cgvm->dllHandle ) {
+		return qfalse;
+	}
+	if ( address < 0 || bytes <= 0 || ( ( address | bytes ) & 3 )
+		|| address > cgvm->exactDataLength || bytes > cgvm->exactDataLength - address ) {
+		return qfalse;
+	}
+	first = address / 4;
+	words = bytes / 4;
+	for ( i = 0; i < dp.numKeeps && dp.keeps[i].first < first; i++ ) {
+	}
+	if ( ( i > 0 && dp.keeps[ i - 1 ].first + dp.keeps[ i - 1 ].words > first )
+		|| ( i < dp.numKeeps && first + words > dp.keeps[i].first ) ) {
+		return qfalse;
+	}
+	memmove( &dp.keeps[ i + 1 ], &dp.keeps[i], ( dp.numKeeps - i ) * sizeof( dp.keeps[0] ) );
+	dp.keeps[i].first = first;
+	dp.keeps[i].words = words;
+	dp.numKeeps++;
+	return qtrue;
 }
 
 
@@ -1258,6 +1289,8 @@ void CL_DemoCGameShutdown( void ) {
 			Com_Printf( "demo player: ended at %i of %i ms, frame %i, %i states of %i KB besides the first\n",
 				dp.ms - dp.firstTime, dp.lastTime - dp.firstTime, dp.frames, demo.states.num,
 				demo.states.bytes / 1024 );
+			Com_Printf( "demo player: %i of the cgame's %i KB are in the states\n",
+				demo.states.kept / 256, demo.states.words / 256 );
 		}
 		if ( dp.started ) {
 			// should this be a restart of the cgame and not the demo's end
@@ -1308,7 +1341,7 @@ snapshots from there to the time, at their own times, without it being heard or 
 demo is shown going there, not heard, and the bar says how far it has got.
 
 What a state does not hold is what the engine holds for the cgame: a file the cgame has
-open across a seek.
+open across a seek. And what the cgame asked to keep (CL_DemoKeep), which stays as it is.
 =================
 */
 
