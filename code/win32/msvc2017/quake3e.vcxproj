@@ -291,6 +291,7 @@
     <ClCompile Include="..\..\client\cl_scrn.c" />
     <ClCompile Include="..\..\client\cl_tc_vis.c" />
     <ClCompile Include="..\..\client\cl_ui.c" />
+    <ClCompile Include="..\..\client\cl_update.c" />
     <ClCompile Include="..\..\client\snd_adpcm.c" />
     <ClCompile Include="..\..\client\snd_codec.c" />
     <ClCompile Include="..\..\client\snd_codec_ogg.c" />
@@ -315,6 +316,8 @@
     <ClCompile Include="..\..\qcommon\keys.c" />
     <ClCompile Include="..\..\qcommon\md4.c" />
     <ClCompile Include="..\..\qcommon\md5.c" />
+    <ClCompile Include="..\..\qcommon\monocypher.c" />
+    <ClCompile Include="..\..\qcommon\monocypher-ed25519.c" />
     <ClCompile Include="..\..\qcommon\msg.c" />
     <ClCompile Include="..\..\qcommon\net_chan.c" />
     <ClCompile Include="..\..\qcommon\net_ip.c" />

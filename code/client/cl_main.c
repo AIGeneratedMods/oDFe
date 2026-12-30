@@ -57,6 +57,7 @@ cvar_t	*cl_motdString;
 cvar_t	*cl_allowDownload;
 #ifdef USE_CURL
 cvar_t	*cl_mapAutoDownload;
+cvar_t	*cl_allowServerCode;
 #endif
 cvar_t	*cl_conColor;
 cvar_t	*cl_inGameVideo;
@@ -2420,6 +2421,7 @@ static void CL_InitServerInfo( serverInfo_t *server, const netadr_t *address ) {
 	server->punkbuster = 0;
 	server->g_humanplayers = 0;
 	server->g_needpass = 0;
+	server->pure = 0;
 }
 
 #define MAX_SERVERSPERPACKET	256
@@ -2999,6 +3001,15 @@ void CL_Frame( int msec, int realMsec ) {
 	}
 #endif
 
+	CL_Update_Frame();
+
+	if ( cl_allowServerCode->modified ) {
+		cl_allowServerCode->modified = qfalse;
+		if ( cl_allowServerCode->integer ) {
+			Com_Printf( S_COLOR_YELLOW "cl_allowServerCode 1: servers may run their own game code on this computer. " CL_SERVER_CODE_WARNING "\n" );
+		}
+	}
+
 	if ( !com_cl_running->integer ) {
 		return;
 	}
@@ -3531,6 +3542,32 @@ static void CL_SetModel_f( void ) {
 
 /*
 ===============
+CL_DownloadAllowed
+
+A downloaded pk3 (homeName: below the home path) that brings code or commands is removed again, unless
+cl_allowServerCode allows it: servers and map archives are to send maps, not programs.
+===============
+*/
+qboolean CL_DownloadAllowed( const char *homeName ) {
+	char what[MAX_QPATH];
+	const char *ospath;
+
+	if ( cl_allowServerCode->integer ) {
+		return qtrue;
+	}
+	ospath = FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), homeName, NULL );
+	if ( !FS_DownloadHasCode( ospath, what, sizeof( what ) ) ) {
+		return qtrue;
+	}
+	Com_Printf( S_COLOR_YELLOW "Removed the download %s: it holds %s, game code or commands from the server.\n"
+		"Set cl_allowServerCode 1 to allow that.\n", homeName, what );
+	FS_Remove( ospath );
+	return qfalse;
+}
+
+
+/*
+===============
 CL_Video_f
 
 video
@@ -3947,7 +3984,7 @@ void CL_Init( void ) {
 	cl_aviPipeFormat = Cvar_Get( "cl_aviPipeFormat",
 		"-preset medium -crf 23 -c:v libx264 -flags +cgop -pix_fmt yuvj420p "
 		"-bf 2 -c:a aac -strict -2 -b:a 160k -movflags faststart",
-		CVAR_ARCHIVE );
+		CVAR_ARCHIVE | CVAR_PROTECTED );
 	Cvar_SetDescription( cl_aviPipeFormat, "Encoder parameters used for \\video-pipe." );
 
 	rconAddress = Cvar_Get ("rconAddress", "", 0);
@@ -3957,6 +3994,12 @@ void CL_Init( void ) {
 	Cvar_SetDescription( cl_allowDownload, "Enables downloading of content needed in server. Valid bitmask flags:\n 1: Downloading enabled\n 2: Do not use HTTP/FTP downloads\n 4: Do not use UDP downloads" );
 #ifdef USE_CURL
 	cl_mapAutoDownload = Cvar_Get( "cl_mapAutoDownload", "1", CVAR_ARCHIVE );
+	// protected: neither a VM nor a server sets it
+	cl_allowServerCode = Cvar_Get( "cl_allowServerCode", "0", CVAR_ARCHIVE_ND | CVAR_PROTECTED );
+	Cvar_SetDescription( cl_allowServerCode, "Allow servers to run their own game code on this computer:\n"
+		" 0: pure servers (sv_pure 1) are refused, and a downloaded pk3 with code or commands in it (a QVM, a library,\n"
+		"    a config at its top) is removed\n"
+		" 1: allowed. " CL_SERVER_CODE_WARNING );
 	Cvar_SetDescription( cl_mapAutoDownload, "Automatic map download for play and demo playback (via automatic \\dlmap call)." );
 #ifdef USE_CURL_DLOPEN
 	cl_cURLLib = Cvar_Get( "cl_cURLLib", DEFAULT_CURL_LIB, 0 );
@@ -4142,6 +4185,8 @@ void CL_Init( void ) {
 	Cvar_Get( "cl_guid", "", CVAR_USERINFO | CVAR_ROM | CVAR_PROTECTED );
 	CL_UpdateGUID( NULL, 0 );
 
+	CL_Update_Init();
+
 	Com_Printf( "----- Client Initialization Complete -----\n" );
 }
 
@@ -4175,6 +4220,8 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	S_DisableSounds();
 
 	CL_ShutdownVMs();
+
+	CL_Update_Shutdown();
 
 	CL_ShutdownRef( quit ? REF_UNLOAD_DLL : REF_DESTROY_WINDOW );
 
@@ -4243,6 +4290,7 @@ static void CL_SetServerInfo(serverInfo_t *server, const char *info, int ping) {
 			server->punkbuster = atoi(Info_ValueForKey(info, "punkbuster"));
 			server->g_humanplayers = atoi(Info_ValueForKey(info, "g_humanplayers"));
 			server->g_needpass = atoi(Info_ValueForKey(info, "g_needpass"));
+			server->pure = atoi(Info_ValueForKey(info, "pure"));
 		}
 		server->ping = ping;
 	}

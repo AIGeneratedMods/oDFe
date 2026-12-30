@@ -121,6 +121,51 @@ void NORETURN FORMAT_PRINTF(1, 2) QDECL Sys_Error( const char *error, ... ) {
 }
 
 
+static TCHAR	sys_exePathT[ MAX_OSPATH ];
+static char		sys_exePath[ MAX_OSPATH ];
+static qboolean	sys_relaunch;
+
+/*
+==============
+Sys_ExePath
+
+The executable as it was started: an engine update renames the running file.
+==============
+*/
+const char *Sys_ExePath( void ) {
+	return sys_exePath;
+}
+
+
+/*
+==============
+Sys_Relaunch
+==============
+*/
+void Sys_Relaunch( void ) {
+	sys_relaunch = qtrue;
+}
+
+
+static void Sys_StartAgain( void ) {
+	static TCHAR		cmdline[ 8192 ];
+	STARTUPINFO			si;
+	PROCESS_INFORMATION	pi;
+	const TCHAR			*s = GetCommandLine();
+
+	if ( !sys_relaunch || !sys_exePathT[0] || lstrlen( s ) >= ARRAY_LEN( cmdline ) ) {
+		return;
+	}
+	lstrcpy( cmdline, s );
+	ZeroMemory( &si, sizeof( si ) );
+	si.cb = sizeof( si );
+	if ( CreateProcess( sys_exePathT, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi ) ) {
+		CloseHandle( pi.hThread );
+		CloseHandle( pi.hProcess );
+	}
+}
+
+
 /*
 ==============
 Sys_Quit
@@ -133,6 +178,8 @@ void NORETURN Sys_Quit( void ) {
 	SetUnhandledExceptionFilter( NULL );
 
 	Sys_DestroyConsole();
+
+	Sys_StartAgain();
 
 	exit( 0 );
 }
@@ -803,6 +850,10 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 	//SetDPIAwareness();
 
 	g_wv.hInstance = hInstance;
+
+	GetModuleFileName( NULL, sys_exePathT, ARRAY_LEN( sys_exePathT ) );
+	sys_exePathT[ ARRAY_LEN( sys_exePathT ) - 1 ] = '\0';
+	Q_strncpyz( sys_exePath, WtoA( sys_exePathT ), sizeof( sys_exePath ) );
 	Q_strncpyz( sys_cmdline, lpCmdLine, sizeof( sys_cmdline ) );
 
 	useXYpos = Com_EarlyParseCmdLine( sys_cmdline, con_title, sizeof( con_title ), &xpos, &ypos );

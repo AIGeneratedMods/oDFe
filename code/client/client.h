@@ -288,6 +288,7 @@ typedef struct {
 	int			punkbuster;
 	int			g_humanplayers;
 	int			g_needpass;
+	int			pure;			// sv_pure: the server would run its own game code here
 } serverInfo_t;
 
 typedef struct {
@@ -368,6 +369,8 @@ extern	qboolean	cl_oldGameSet;
 #ifdef USE_CURL
 
 extern		download_t	download;
+qboolean	Com_DL_Init( download_t *dl );
+void		Com_DL_Done( download_t *dl );
 qboolean	Com_DL_Perform( download_t *dl );
 void		Com_DL_Cleanup( download_t *dl );
 qboolean	Com_DL_Begin( download_t *dl, const char *localName, const char *remoteURL, qboolean autoDownload );
@@ -405,6 +408,8 @@ extern	cvar_t	*cl_aviPipeFormat;
 extern	cvar_t	*cl_activeAction;
 
 extern	cvar_t	*cl_allowDownload;
+extern	cvar_t	*cl_allowServerCode;
+#define CL_SERVER_CODE_WARNING "Such code can change your configs, binds and the files of the mod, and run console commands; with downloads it stays installed after you leave. Only allow it if you trust every server you join."
 #ifdef USE_CURL
 extern	cvar_t	*cl_mapAutoDownload;
 extern	cvar_t	*dl_usebaseq3;
@@ -513,8 +518,16 @@ qboolean IN_PointerActive( void );
 void IN_PointerPos( int *x, int *y );		// in glconfig's pixels
 void IN_PointerWarp( int x, int y );
 
+//
+// cl_update.c: updates of the engine and of the running mod from GitHub releases
+//
+void CL_Update_Init( void );
+void CL_Update_Frame( void );
+void CL_Update_Shutdown( void );
+
 void CL_InitDownloads( void );
 void CL_NextDownload( void );
+qboolean CL_DownloadAllowed( const char *homeName );
 
 void CL_GetPing( int n, char *buf, int buflen, int *pingtime );
 void CL_GetPingInfo( int n, char *buf, int buflen );

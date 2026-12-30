@@ -270,10 +270,47 @@ void CON_SigTStp( int signum )
 // general sys routines
 // =============================================================
 
+static char		sys_exePath[ PATH_MAX ];
+static char *const	*sys_argv;
+static qboolean		sys_relaunch;
+
+// the executable as it was started: an engine update renames the running file
+const char *Sys_ExePath( void )
+{
+	return sys_exePath;
+}
+
+
+void Sys_Relaunch( void )
+{
+	sys_relaunch = qtrue;
+}
+
+
+// a child takes the same arguments to the new executable, without this process's open files
+static void Sys_StartAgain( void )
+{
+	int fd;
+
+	if ( !sys_relaunch || !sys_exePath[0] || !sys_argv || fork() != 0 ) {
+		return;
+	}
+	for ( fd = 3; fd < 1024; fd++ ) {
+		close( fd );
+	}
+	execv( sys_exePath, sys_argv );
+	_exit( 1 );
+}
+
+
 // single exit point (regular exit or in case of signal fault)
 void NORETURN Sys_Exit( int code )
 {
 	Sys_ConsoleInputShutdown();
+
+	if ( code == 0 ) {
+		Sys_StartAgain();
+	}
 
 #ifdef NDEBUG // regular behavior
 	// We can't do this
@@ -998,6 +1035,9 @@ int main( int argc, const char* argv[] )
 	{
 		return 0; // print version and exit
 	}
+
+	Q_strncpyz( sys_exePath, Sys_BinName( argv[0] ), sizeof( sys_exePath ) );
+	sys_argv = (char *const *)argv;
 
 #ifdef __APPLE__
 	Sys_SetBinaryPath( argv[ 0 ] );

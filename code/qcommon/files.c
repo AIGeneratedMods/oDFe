@@ -776,6 +776,74 @@ static void FS_CheckFilenameIsNotAllowed( const char *filename, const char *func
 
 
 /*
+=================
+FS_ShortName
+
+A part of a path shaped like a Windows 8.3 short name with its "~<digits>": "META~1", "ME3F2A~1", "AB~12.TXT".
+Windows gives such a second name to a file or folder (by default on the system drive), and opening it opens the
+long one: META~1 is FS_META_DIR. Any short name of FS_META_DIR has that shape, so all of them are refused: up to 8
+characters with a '~' and a digit after it, then at most one dot and up to 3 characters.
+=================
+*/
+static qboolean FS_ShortName( const char *part, int len ) {
+	int i, base, tilde = 0;
+
+	for ( base = 0; base < len && part[base] != '.'; base++ ) {
+		if ( part[base] == '~' && base + 1 < len && part[base + 1] >= '0' && part[base + 1] <= '9' ) {
+			tilde = 1;
+		}
+	}
+	if ( !tilde || base > 8 ) {
+		return qfalse;
+	}
+	if ( base == len ) {
+		return qtrue;
+	}
+	for ( i = base + 1; i < len; i++ ) {
+		if ( part[i] == '.' ) {
+			return qfalse;
+		}
+	}
+	return len - base - 1 <= 3;
+}
+
+
+/*
+=================
+FS_WritePathOK
+
+A path below a folder that may be written, renamed or removed. Refused, with a warning: a ':' (a drive, or a Windows
+stream: "x.dll::$DATA" would write x.dll), a part that is ".." or ends in a dot or a space (Windows drops those, so
+"x.dll." would be x.dll), control characters, and a part named FS_META_DIR (a mod's release description and the staged
+updates there are written by the updater only, cl_update.c), also by a Windows short name (FS_ShortName). '/' and '\'
+both separate parts.
+=================
+*/
+static qboolean FS_WritePathOK( const char *path, const char *function ) {
+	const char *s, *part = path;
+	int len;
+
+	for ( s = path; ; s++ ) {
+		if ( *s == '/' || *s == '\\' || *s == '\0' ) {
+			len = (int)( s - part );
+			if ( len > 0 && ( ( len == 2 && part[0] == '.' && part[1] == '.' ) || part[len - 1] == '.' || part[len - 1] == ' '
+				|| ( len == sizeof( FS_META_DIR ) - 1 && !Q_stricmpn( part, FS_META_DIR, len ) ) || FS_ShortName( part, len ) ) ) {
+				break;
+			}
+			if ( *s == '\0' ) {
+				return qtrue;
+			}
+			part = s + 1;
+		} else if ( *s == ':' || (unsigned char)*s < ' ' ) {
+			break;
+		}
+	}
+	Com_Printf( S_COLOR_YELLOW "%s: refusing to write \"%s\"\n", function, path );
+	return qfalse;
+}
+
+
+/*
 ===========
 FS_Remove
 
@@ -794,9 +862,13 @@ void FS_Remove( const char *osPath )
 FS_HomeRemove
 ===========
 */
-void FS_HomeRemove( const char *osPath ) 
+void FS_HomeRemove( const char *osPath )
 {
 	FS_CheckFilenameIsNotAllowed( osPath, __func__, qfalse );
+
+	if ( !FS_WritePathOK( osPath, __func__ ) ) {
+		return;
+	}
 
 	remove( FS_BuildOSPath( fs_homepath->string,
 			fs_gamedir, osPath ) );
@@ -889,7 +961,7 @@ fileHandle_t FS_SV_FOpenFileWrite( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !*filename ) {
+	if ( !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -1026,6 +1098,10 @@ void FS_SV_Rename( const char *from, const char *to ) {
 	// S_ClearSoundBuffer();
 #endif
 
+	if ( !FS_WritePathOK( from, __func__ ) || !FS_WritePathOK( to, __func__ ) ) {
+		return;
+	}
+
 	from_ospath = FS_BuildOSPath( fs_homepath->string, from, NULL );
 	to_ospath = FS_BuildOSPath( fs_homepath->string, to, NULL );
 
@@ -1058,6 +1134,10 @@ void FS_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	// S_ClearSoundBuffer();
 #endif
+
+	if ( !FS_WritePathOK( from, __func__ ) || !FS_WritePathOK( to, __func__ ) ) {
+		return;
+	}
 
 	from_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, from );
 	to_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, to );
@@ -1234,7 +1314,7 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !filename || !*filename ) {
+	if ( !filename || !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -1286,7 +1366,7 @@ fileHandle_t FS_FOpenFileAppend( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !*filename ) {
+	if ( !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -4506,8 +4586,9 @@ or a sub-directory
 */
 qboolean FS_InvalidGameDir( const char *gamedir ) 
 {
-	if ( !strcmp( gamedir, "." ) || !strcmp( gamedir, ".." )
-		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
+	// also no hidden folder (FS_META_DIR is the updater's), not by its short name either, and no drive or stream
+	if ( gamedir[0] == '.' || strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) || strchr( gamedir, ':' )
+		|| FS_ShortName( gamedir, (int)strlen( gamedir ) ) ) {
 		return qtrue;
 	}
 
@@ -4874,6 +4955,84 @@ qboolean FS_IsPureChecksum( int sum )
 
 /*
 ================
+FS_UpdatePathOK
+
+A path of a mod update: parts with '/' between, none empty, "." or "..", or ending in a dot or a space (Windows drops
+those), no drive, no backslash, nothing a Windows name cannot have.
+================
+*/
+qboolean FS_UpdatePathOK( const char *path ) {
+	const char *s, *part = path;
+	int len;
+
+	if ( !*path || strlen( path ) >= MAX_OSPATH / 2 ) {
+		return qfalse;
+	}
+	for ( s = path; ; s++ ) {
+		if ( *s == '/' || *s == '\0' ) {
+			len = (int)( s - part );
+			if ( len == 0 || ( len == 1 && part[0] == '.' ) || ( len == 2 && part[0] == '.' && part[1] == '.' ) ) {
+				return qfalse;
+			}
+			if ( part[len - 1] == '.' || part[len - 1] == ' ' ) {
+				return qfalse;
+			}
+			if ( *s == '\0' ) {
+				return qtrue;
+			}
+			part = s + 1;
+		} else if ( (unsigned char)*s < ' ' || strchr( "\\:*?\"<>|", *s ) ) {
+			return qfalse;
+		}
+	}
+}
+
+
+/*
+================
+FS_DownloadHasCode
+
+A downloaded pk3 (its OS path) that brings code or commands: a VM or a native library in it, or a config at its top
+(exec finds configs in pk3s too: autoexec.cfg, default.cfg). what gets the first such name. A file that is not a zip
+has none: it is not loaded as a pk3 either.
+================
+*/
+qboolean FS_DownloadHasCode( const char *ospath, char *what, int size ) {
+	char			name[MAX_ZPATH], *s;
+	unz_file_info	info;
+	unzFile			zip;
+	qboolean		found = qfalse;
+	int				rc;
+
+	zip = unzOpen( ospath );
+	if ( !zip ) {
+		return qfalse;
+	}
+	for ( rc = unzGoToFirstFile( zip ); rc == UNZ_OK && !found; rc = unzGoToNextFile( zip ) ) {
+		if ( unzGetCurrentFileInfo( zip, &info, name, sizeof( name ), NULL, 0, NULL, 0 ) != UNZ_OK || info.size_filename >= sizeof( name ) ) {
+			Q_strncpyz( what, "(a damaged or too long name)", size );
+			found = qtrue;
+			break;
+		}
+		for ( s = name; *s; s++ ) {
+			if ( *s == '\\' ) {
+				*s = '/';
+			}
+		}
+		if ( !Q_stricmpn( name, "vm/", 3 ) || !FS_AllowedExtension( name, qtrue, NULL )
+			|| ( !strchr( name, '/' ) && !Q_stricmp( COM_GetExtension( name ), "cfg" ) ) ) {
+			Q_strncpyz( what, name, size );
+			found = qtrue;
+		}
+	}
+	unzClose( zip );
+	return found;
+}
+
+
+
+/*
+================
 FS_Startup
 ================
 */
@@ -4937,6 +5096,17 @@ static void FS_Startup( void ) {
 	if ( FS_IsBaseGame( fs_gamedirvar->string ) ) {
 		Cvar_ForceReset( "fs_game" );
 	}
+
+#ifndef DEDICATED
+	// a staged mod update goes in before any pk3 is opened (an open one cannot be replaced on Windows), at the first start only
+	{
+		static qboolean updatesApplied;
+		if ( !updatesApplied ) {
+			updatesApplied = qtrue;
+			CL_Update_ApplyStaged( fs_basepath->string, fs_homepath->string );
+		}
+	}
+#endif
 
 	fs_excludeReference = Cvar_Get( "fs_excludeReference", "", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	Cvar_SetDescription( fs_excludeReference,
@@ -5932,6 +6102,10 @@ fileHandle_t FS_PipeOpenWrite( const char *cmd, const char *filename ) {
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
+	}
+
+	if ( !FS_WritePathOK( filename, __func__ ) ) {
+		return FS_INVALID_HANDLE;
 	}
 
 	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );

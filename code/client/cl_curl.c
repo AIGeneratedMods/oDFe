@@ -404,8 +404,10 @@ void CL_cURL_PerformDownload( void )
 	}
 	CL_cURL_CloseDownload();
 	if ( msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK ) {
-		FS_SV_Rename( clc.downloadTempName, clc.downloadName );
-		clc.downloadRestart = qtrue;
+		if ( CL_DownloadAllowed( clc.downloadTempName ) ) {
+			FS_SV_Rename( clc.downloadTempName, clc.downloadName );
+			clc.downloadRestart = qtrue;
+		}
 	}
 	else {
 		long code;
@@ -1227,6 +1229,16 @@ qboolean Com_DL_Perform( download_t *dl )
 	if ( msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK )
 	{
 		qboolean autoDownload = dl->mapAutoDownload;
+
+		if ( !CL_DownloadAllowed( dl->TempName ) ) {
+			dl->TempName[0] = '\0';	// removed already
+			Com_DL_Cleanup( dl );
+			// the map the connection waits for will not come: leave, as a failed download does
+			if ( autoDownload && cls.state == CA_CONNECTED && !clc.demoplaying ) {
+				Com_Error( ERR_DROP, "The map download was removed: it holds game code or commands. Set cl_allowServerCode 1 to allow that." );
+			}
+			return qfalse;
+		}
 
 		Com_sprintf( name, sizeof( name ), "%s%c%s.pk3", dl->gameDir, PATH_SEP, dl->Name );
 
