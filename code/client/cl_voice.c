@@ -1427,7 +1427,7 @@ void CL_VoiceInit( void ) {
 	cl_voiceGain = Cvar_Get( "cl_voiceGain", "1", CVAR_ARCHIVE );
 	Cvar_CheckRange( cl_voiceGain, "0", "4", CV_FLOAT );
 	Cvar_SetDescription( cl_voiceGain, "Voice chat: the microphone's gain before anything else, 1 as it comes." );
-	cl_voiceAGC = Cvar_Get( "cl_voiceAGC", "1", CVAR_ARCHIVE );
+	cl_voiceAGC = Cvar_Get( "cl_voiceAGC", "0", CVAR_ARCHIVE );
 	Cvar_CheckRange( cl_voiceAGC, "0", "1", CV_INTEGER );
 	Cvar_SetDescription( cl_voiceAGC, "Voice chat: 1 your voice is brought to an even loudness." );
 	cl_voiceNoiseSuppress = Cvar_Get( "cl_voiceNoiseSuppress", "1", CVAR_ARCHIVE );
