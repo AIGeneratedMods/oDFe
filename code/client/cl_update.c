@@ -37,7 +37,7 @@ anywhere, and the file functions of the engine refuse to write below .meta, see 
 	recovery_key <64 hex digits>	(may be left out: a second key, kept offline, to sign a release that brings a new key)
 The asset is a zip that goes in as a player would unpack it: its files in <mod folder>/ (or all of them, when it has no
 such folder) to the same places below the mod's folder. It has to hold .meta/release.txt of its own version, and no
-program or library. It waits below the home path in .meta/staging/<mod>/ and goes in at the next start, before any pk3
+program or library. It waits in <home path>/<mod>/.meta/staging/ and goes in at the next start, before any pk3
 is opened, once its signature and version are checked again against the installed release.txt, see
 CL_Update_ApplyStaged().
 */
@@ -60,7 +60,7 @@ CL_Update_ApplyStaged().
 #endif
 
 #define UPD_META_FILE		FS_META_DIR "/release.txt"	// below the mod's folder
-#define UPD_STAGING			"staging"					// below <home path>/FS_META_DIR
+#define UPD_STAGING			"staging"					// below <home path>/<mod>/FS_META_DIR
 #define UPD_STAGED_ZIP		"update.zip"
 #define UPD_STAGED_INFO		"update.txt"				// asset, version and signature of UPD_STAGED_ZIP, written last
 #define UPD_TEXT_MAX		4096
@@ -223,6 +223,23 @@ static int Upd_ReadSmall( const char *path, char *buf, int size )
 	}
 	buf[n] = '\0';
 	return n;
+}
+
+
+// the folder of a file's path
+static void Upd_Folder( char *out, int size, const char *path )
+{
+	char *a, *b;
+
+	Q_strncpyz( out, path, size );
+	a = strrchr( out, '/' );
+	b = strrchr( out, '\\' );
+	if ( b > a ) {
+		a = b;
+	}
+	if ( a ) {
+		*a = '\0';
+	}
 }
 
 
@@ -713,6 +730,8 @@ static const char *Upd_SwapIn( updApply_t *ap )
 }
 
 
+// the stage's files and its folder, and the .meta folder above it when nothing else is in there (a folder is removed only
+// when it is empty: a release.txt beside it stays)
 static void Upd_RemoveStage( const char *stage )
 {
 	char path[MAX_OSPATH];
@@ -722,6 +741,8 @@ static void Upd_RemoveStage( const char *stage )
 	Com_sprintf( path, sizeof( path ), "%s%c%s", stage, PATH_SEP, UPD_STAGED_ZIP );
 	remove( path );
 	Upd_RemoveDir( stage );
+	Upd_Folder( path, sizeof( path ), stage );
+	Upd_RemoveDir( path );
 }
 
 
@@ -838,12 +859,12 @@ static const char *Upd_ApplyStage( const char *base, const char *home, const cha
 
 
 /*
-Puts in place what mod updates staged (CL_Update's Upd_InstallMod) below <home path>/.meta/staging/<mod>/. Called once,
-at the first start, before the file system opens any pk3.
+Puts in place what mod updates staged (CL_Update's Upd_InstallMod) in <home path>/<mod>/.meta/staging/, for every mod
+folder that has one. Called once, at the first start, before the file system opens any pk3.
 */
 void CL_Update_ApplyStaged( const char *basePath, const char *homePath )
 {
-	char root[MAX_OSPATH], stage[MAX_OSPATH];
+	char stage[MAX_OSPATH], zip[MAX_OSPATH], info[MAX_OSPATH];
 	char **list;
 	const char *err;
 	qboolean drop;
@@ -852,13 +873,17 @@ void CL_Update_ApplyStaged( const char *basePath, const char *homePath )
 	if ( !homePath[0] ) {
 		homePath = basePath;
 	}
-	Com_sprintf( root, sizeof( root ), "%s%c%s%c%s", homePath, PATH_SEP, FS_META_DIR, PATH_SEP, UPD_STAGING );
-	list = Sys_ListFiles( root, "/", NULL, &n, qfalse );
+	list = Sys_ListFiles( homePath, "/", NULL, &n, qfalse );
 	for ( i = 0; i < n; i++ ) {
 		if ( !list[i][0] || FS_InvalidGameDir( list[i] ) ) {
 			continue;
 		}
-		Com_sprintf( stage, sizeof( stage ), "%s%c%s", root, PATH_SEP, list[i] );
+		Com_sprintf( stage, sizeof( stage ), "%s%c%s%c%s%c%s", homePath, PATH_SEP, list[i], PATH_SEP, FS_META_DIR, PATH_SEP, UPD_STAGING );
+		Com_sprintf( zip, sizeof( zip ), "%s%c%s", stage, PATH_SEP, UPD_STAGED_ZIP );
+		Com_sprintf( info, sizeof( info ), "%s%c%s", stage, PATH_SEP, UPD_STAGED_INFO );
+		if ( !Upd_Exists( zip ) && !Upd_Exists( info ) ) {
+			continue;		// nothing waits for this one
+		}
 		err = Upd_ApplyStage( basePath, homePath, stage, list[i], &drop );
 		if ( !err || drop ) {
 			Upd_RemoveStage( stage );
@@ -1011,23 +1036,6 @@ static qboolean Upd_SafeRepo( const char *repo )
 	}
 	Q_strncpyz( owner, repo, slash - repo + 1 );
 	return Upd_SafeName( owner, 63 ) && Upd_SafeName( slash + 1, 63 );
-}
-
-
-// the folder of a file's path
-static void Upd_Folder( char *out, int size, const char *path )
-{
-	char *a, *b;
-
-	Q_strncpyz( out, path, size );
-	a = strrchr( out, '/' );
-	b = strrchr( out, '\\' );
-	if ( b > a ) {
-		a = b;
-	}
-	if ( a ) {
-		*a = '\0';
-	}
 }
 
 
@@ -1929,7 +1937,7 @@ static const char *Upd_PrepareMod( updJob_t *u )
 
 
 /*
-The verified release waits below the home path, in .meta/staging/<mod>/: the zip, and the asset, version and
+The verified release waits in <home path>/<mod>/.meta/staging/: the zip, and the asset, version and
 signature it was checked with (written last: without it the stage is not complete). CL_Update_ApplyStaged() puts it in
 place at the next start, after checking it again. Before that it has to hold .meta/release.txt of its version and no
 program or library, so that what cannot go in is said now.
@@ -1945,10 +1953,10 @@ static const char *Upd_InstallMod( updJob_t *u )
 	if ( !home[0] ) {
 		home = Cvar_VariableString( "fs_basepath" );
 	}
-	Com_sprintf( stage, sizeof( stage ), "%s%c%s%c%s%c%s", home, PATH_SEP, FS_META_DIR, PATH_SEP, UPD_STAGING, PATH_SEP, u->gameDir );
+	Com_sprintf( stage, sizeof( stage ), "%s%c%s%c%s%c%s", home, PATH_SEP, u->gameDir, PATH_SEP, FS_META_DIR, PATH_SEP, UPD_STAGING );
 	Upd_RemoveStage( stage );
 	// the folders of the stage are made on the way
-	if ( !Upd_PathIn( path, sizeof( path ), home, va( FS_META_DIR "/" UPD_STAGING "/%s/" UPD_STAGED_ZIP, u->gameDir ), qtrue )
+	if ( !Upd_PathIn( path, sizeof( path ), home, va( "%s/" FS_META_DIR "/" UPD_STAGING "/" UPD_STAGED_ZIP, u->gameDir ), qtrue )
 		|| !Upd_WriteFile( path, u->buf, u->len ) ) {
 		return "cannot write below the home folder (is it writable?)";
 	}

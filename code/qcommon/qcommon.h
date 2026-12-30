@@ -771,7 +771,7 @@ qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName );
 // returns qtrue if a file is in the PAK file, otherwise qfalse
 
 #define FS_META_DIR ".meta"
-// in a game folder: the release description of the mod (cl_update.c); below the home path: staged updates.
+// in a game folder: the release description of the mod (cl_update.c), and in the home path's one its staged update.
 // Only the updater writes there: the file functions refuse any path with a part of this name
 
 qboolean FS_DownloadHasCode( const char *ospath, char *what, int size );
