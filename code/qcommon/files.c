@@ -32,7 +32,6 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "q_shared.h"
 #include "qcommon.h"
 #include "unzip.h"
-#include <errno.h>
 
 /*
 =============================================================================
@@ -777,6 +776,74 @@ static void FS_CheckFilenameIsNotAllowed( const char *filename, const char *func
 
 
 /*
+=================
+FS_ShortName
+
+A part of a path shaped like a Windows 8.3 short name with its "~<digits>": "META~1", "ME3F2A~1", "AB~12.TXT".
+Windows gives such a second name to a file or folder (by default on the system drive), and opening it opens the
+long one: META~1 is FS_META_DIR. Any short name of FS_META_DIR has that shape, so all of them are refused: up to 8
+characters with a '~' and a digit after it, then at most one dot and up to 3 characters.
+=================
+*/
+static qboolean FS_ShortName( const char *part, int len ) {
+	int i, base, tilde = 0;
+
+	for ( base = 0; base < len && part[base] != '.'; base++ ) {
+		if ( part[base] == '~' && base + 1 < len && part[base + 1] >= '0' && part[base + 1] <= '9' ) {
+			tilde = 1;
+		}
+	}
+	if ( !tilde || base > 8 ) {
+		return qfalse;
+	}
+	if ( base == len ) {
+		return qtrue;
+	}
+	for ( i = base + 1; i < len; i++ ) {
+		if ( part[i] == '.' ) {
+			return qfalse;
+		}
+	}
+	return len - base - 1 <= 3;
+}
+
+
+/*
+=================
+FS_WritePathOK
+
+A path below a folder that may be written, renamed or removed. Refused, with a warning: a ':' (a drive, or a Windows
+stream: "x.dll::$DATA" would write x.dll), a part that is ".." or ends in a dot or a space (Windows drops those, so
+"x.dll." would be x.dll), control characters, and a part named FS_META_DIR (a mod's release description and the staged
+updates there are written by the updater only, cl_update.c), also by a Windows short name (FS_ShortName). '/' and '\'
+both separate parts.
+=================
+*/
+static qboolean FS_WritePathOK( const char *path, const char *function ) {
+	const char *s, *part = path;
+	int len;
+
+	for ( s = path; ; s++ ) {
+		if ( *s == '/' || *s == '\\' || *s == '\0' ) {
+			len = (int)( s - part );
+			if ( len > 0 && ( ( len == 2 && part[0] == '.' && part[1] == '.' ) || part[len - 1] == '.' || part[len - 1] == ' '
+				|| ( len == sizeof( FS_META_DIR ) - 1 && !Q_stricmpn( part, FS_META_DIR, len ) ) || FS_ShortName( part, len ) ) ) {
+				break;
+			}
+			if ( *s == '\0' ) {
+				return qtrue;
+			}
+			part = s + 1;
+		} else if ( *s == ':' || (unsigned char)*s < ' ' ) {
+			break;
+		}
+	}
+	Com_Printf( S_COLOR_YELLOW "%s: refusing to write \"%s\"\n", function, path );
+	return qfalse;
+}
+
+
+/*
 ===========
 FS_Remove
 
@@ -795,9 +862,13 @@ void FS_Remove( const char *osPath )
 FS_HomeRemove
 ===========
 */
-void FS_HomeRemove( const char *osPath ) 
+void FS_HomeRemove( const char *osPath )
 {
 	FS_CheckFilenameIsNotAllowed( osPath, __func__, qfalse );
+
+	if ( !FS_WritePathOK( osPath, __func__ ) ) {
+		return;
+	}
 
 	remove( FS_BuildOSPath( fs_homepath->string,
 			fs_gamedir, osPath ) );
@@ -890,7 +961,7 @@ fileHandle_t FS_SV_FOpenFileWrite( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !*filename ) {
+	if ( !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -1027,6 +1098,10 @@ void FS_SV_Rename( const char *from, const char *to ) {
 	// S_ClearSoundBuffer();
 #endif
 
+	if ( !FS_WritePathOK( from, __func__ ) || !FS_WritePathOK( to, __func__ ) ) {
+		return;
+	}
+
 	from_ospath = FS_BuildOSPath( fs_homepath->string, from, NULL );
 	to_ospath = FS_BuildOSPath( fs_homepath->string, to, NULL );
 
@@ -1059,6 +1134,10 @@ void FS_Rename( const char *from, const char *to ) {
 	// don't let sound stutter
 	// S_ClearSoundBuffer();
 #endif
+
+	if ( !FS_WritePathOK( from, __func__ ) || !FS_WritePathOK( to, __func__ ) ) {
+		return;
+	}
 
 	from_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, from );
 	to_ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, to );
@@ -1235,7 +1314,7 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !filename || !*filename ) {
+	if ( !filename || !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -1287,7 +1366,7 @@ fileHandle_t FS_FOpenFileAppend( const char *filename ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !*filename ) {
+	if ( !*filename || !FS_WritePathOK( filename, __func__ ) ) {
 		return FS_INVALID_HANDLE;
 	}
 
@@ -4507,8 +4586,9 @@ or a sub-directory
 */
 qboolean FS_InvalidGameDir( const char *gamedir ) 
 {
-	if ( !strcmp( gamedir, "." ) || !strcmp( gamedir, ".." )
-		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
+	// also no hidden folder (FS_META_DIR is the updater's), not by its short name either, and no drive or stream
+	if ( gamedir[0] == '.' || strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) || strchr( gamedir, ':' )
+		|| FS_ShortName( gamedir, (int)strlen( gamedir ) ) ) {
 		return qtrue;
 	}
 
@@ -4875,38 +4955,6 @@ qboolean FS_IsPureChecksum( int sum )
 
 /*
 ================
-FS_GamePakWith
-
-The OS path of the first pk3 of the current game folder (not a base game under it) that holds qpath: where the running
-mod keeps its own files, e.g. its update descriptor (cl_update.c).
-================
-*/
-qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size ) {
-	const searchpath_t	*search;
-	const fileInPack_t	*pakFile;
-	long				hash;
-
-	if ( !fs_searchpaths || FS_CheckDirTraversal( qpath ) ) {
-		return qfalse;
-	}
-	for ( search = fs_searchpaths; search; search = search->next ) {
-		if ( !search->pack || search->pack->exclude || Q_stricmp( search->pack->pakGamename, fs_gamedir ) ) {
-			continue;
-		}
-		hash = FS_HashFileName( qpath, search->pack->hashSize );
-		for ( pakFile = search->pack->hashTable[hash]; pakFile; pakFile = pakFile->next ) {
-			if ( !FS_FilenameCompare( pakFile->name, qpath ) ) {
-				Q_strncpyz( pakPath, search->pack->pakFilename, size );
-				return qtrue;
-			}
-		}
-	}
-	return qfalse;
-}
-
-
-/*
-================
 FS_UpdatePathOK
 
 A path of a mod update: parts with '/' between, none empty, "." or "..", or ending in a dot or a space (Windows drops
@@ -4942,138 +4990,45 @@ qboolean FS_UpdatePathOK( const char *path ) {
 
 /*
 ================
-FS_ApplyUpdatesIn
+FS_DownloadHasCode
 
-A mod update (cl_update.c) leaves its files as <path>.update beside their places, listed in FS_UPDATE_LIST; they take
-their places here, before the pk3s are opened (an open one cannot be replaced on Windows). All of them or none: the
-installed files step aside as .old first, and come back if one cannot (another copy of the game, or a server, still has
-it open); then it is tried again at the next start.
+A downloaded pk3 (its OS path) that brings code or commands: a VM or a native library in it, or a config at its top
+(exec finds configs in pk3s too: autoexec.cfg, default.cfg). what gets the first such name. A file that is not a zip
+has none: it is not loaded as a pk3 either.
 ================
 */
-#define MAX_PENDING_UPDATES 8192
+qboolean FS_DownloadHasCode( const char *ospath, char *what, int size ) {
+	char			name[MAX_ZPATH], *s;
+	unz_file_info	info;
+	unzFile			zip;
+	qboolean		found = qfalse;
+	int				rc;
 
-static void FS_UpdatePlace( char *to, int size, const char *dir, const char *path, const char *suffix ) {
-	Com_sprintf( to, size, "%s%c%s%s", dir, PATH_SEP, path, suffix );
-	FS_ReplaceSeparators( to );
+	zip = unzOpen( ospath );
+	if ( !zip ) {
+		return qfalse;
+	}
+	for ( rc = unzGoToFirstFile( zip ); rc == UNZ_OK && !found; rc = unzGoToNextFile( zip ) ) {
+		if ( unzGetCurrentFileInfo( zip, &info, name, sizeof( name ), NULL, 0, NULL, 0 ) != UNZ_OK || info.size_filename >= sizeof( name ) ) {
+			Q_strncpyz( what, "(a damaged or too long name)", size );
+			found = qtrue;
+			break;
+		}
+		for ( s = name; *s; s++ ) {
+			if ( *s == '\\' ) {
+				*s = '/';
+			}
+		}
+		if ( !Q_stricmpn( name, "vm/", 3 ) || !FS_AllowedExtension( name, qtrue, NULL )
+			|| ( !strchr( name, '/' ) && !Q_stricmp( COM_GetExtension( name ), "cfg" ) ) ) {
+			Q_strncpyz( what, name, size );
+			found = qtrue;
+		}
+	}
+	unzClose( zip );
+	return found;
 }
 
-static void FS_ApplyUpdatesIn( const char *base, const char *game ) {
-	char		dir[MAX_OSPATH], listPath[MAX_OSPATH], to[MAX_OSPATH], from[MAX_OSPATH], old[MAX_OSPATH];
-	char		*text, *line, *end, **paths;
-	byte		*stepped;	// 1: the installed file is .old now
-	fileOffset_t size;
-	fileTime_t	mtime, ctime;
-	int			i, count = 0, installed = 0;
-	long		len;
-	qboolean	failed = qfalse;
-	FILE		*f;
-
-	Q_strncpyz( dir, FS_BuildOSPath( base, game, NULL ), sizeof( dir ) );
-	FS_UpdatePlace( listPath, sizeof( listPath ), dir, FS_UPDATE_LIST, "" );
-	f = Sys_FOpen( listPath, "rb" );
-	if ( !f ) {
-		return;
-	}
-	fseek( f, 0, SEEK_END );
-	len = ftell( f );
-	fseek( f, 0, SEEK_SET );
-	if ( len <= 0 || len > MAX_PENDING_UPDATES * MAX_OSPATH ) {
-		fclose( f );
-		remove( listPath );
-		return;
-	}
-	text = Z_Malloc( len + 1 );
-	paths = Z_Malloc( MAX_PENDING_UPDATES * sizeof( *paths ) );
-	stepped = Z_Malloc( MAX_PENDING_UPDATES );
-	len = (long)fread( text, 1, len, f );
-	fclose( f );
-	text[len] = '\0';
-
-	for ( line = text; *line && count < MAX_PENDING_UPDATES; line = end ) {
-		end = line + strcspn( line, "\r\n" );
-		if ( *end ) {
-			*end++ = '\0';
-		}
-		if ( FS_UpdatePathOK( line ) && Q_stricmp( line, FS_UPDATE_LIST ) ) {
-			FS_UpdatePlace( from, sizeof( from ), dir, line, ".update" );
-			if ( Sys_GetFileStats( from, &size, &mtime, &ctime ) ) {
-				paths[count++] = line;
-			}
-		}
-	}
-
-	for ( i = 0; i < count && !failed; i++ ) {
-		FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
-		FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
-		remove( old );
-		errno = 0;
-		stepped[i] = rename( to, old ) == 0;
-		if ( !stepped[i] && errno != ENOENT ) {	// there, but it cannot move
-			failed = qtrue;
-			Com_Printf( S_COLOR_YELLOW "mod update: %s is in use, the update waits for the next start\n", to );
-		}
-	}
-	if ( failed ) {
-		while ( i-- > 0 ) {
-			if ( stepped[i] ) {
-				FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
-				FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
-				rename( old, to );
-			}
-		}
-	} else {
-		for ( i = 0; i < count; i++ ) {
-			FS_UpdatePlace( to, sizeof( to ), dir, paths[i], "" );
-			FS_UpdatePlace( from, sizeof( from ), dir, paths[i], ".update" );
-			FS_UpdatePlace( old, sizeof( old ), dir, paths[i], ".old" );
-			if ( rename( from, to ) ) {
-				Com_Printf( S_COLOR_RED "mod update: cannot put %s in place\n", to );
-				if ( stepped[i] ) {
-					rename( old, to );
-				}
-				continue;
-			}
-			remove( old );
-			installed++;
-		}
-		remove( listPath );
-		Com_Printf( "mod update: %i files installed in %s\n", installed, dir );
-	}
-	Z_Free( stepped );
-	Z_Free( paths );
-	Z_Free( text );
-}
-
-
-// at the first start, and at a start with another mod
-static void FS_ApplyPendingUpdates( void ) {
-	static char lastGame[MAX_OSPATH];
-	static qboolean done;
-	const char *bases[2];
-	int i, j;
-
-	if ( done && !Q_stricmp( lastGame, fs_gamedirvar->string ) ) {
-		return;
-	}
-	done = qtrue;
-	Q_strncpyz( lastGame, fs_gamedirvar->string, sizeof( lastGame ) );
-
-	bases[0] = fs_basepath->string;
-	bases[1] = Q_stricmp( fs_homepath->string, fs_basepath->string ) ? fs_homepath->string : "";
-	for ( i = 0; i < 2; i++ ) {
-		if ( !bases[i][0] ) {
-			continue;
-		}
-		for ( j = 0; j < basegame_cnt; j++ ) {
-			if ( basegames[j][0] ) {
-				FS_ApplyUpdatesIn( bases[i], basegames[j] );
-			}
-		}
-		if ( fs_gamedirvar->string[0] && !FS_IsBaseGame( fs_gamedirvar->string ) ) {
-			FS_ApplyUpdatesIn( bases[i], fs_gamedirvar->string );
-		}
-	}
-}
 
 
 /*
@@ -5142,7 +5097,16 @@ static void FS_Startup( void ) {
 		Cvar_ForceReset( "fs_game" );
 	}
 
-	FS_ApplyPendingUpdates();
+#ifndef DEDICATED
+	// a staged mod update goes in before any pk3 is opened (an open one cannot be replaced on Windows), at the first start only
+	{
+		static qboolean updatesApplied;
+		if ( !updatesApplied ) {
+			updatesApplied = qtrue;
+			CL_Update_ApplyStaged( fs_basepath->string, fs_homepath->string );
+		}
+	}
+#endif
 
 	fs_excludeReference = Cvar_Get( "fs_excludeReference", "", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	Cvar_SetDescription( fs_excludeReference,
@@ -6138,6 +6102,10 @@ fileHandle_t FS_PipeOpenWrite( const char *cmd, const char *filename ) {
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
+	}
+
+	if ( !FS_WritePathOK( filename, __func__ ) ) {
+		return FS_INVALID_HANDLE;
 	}
 
 	ospath = FS_BuildOSPath( fs_homepath->string, fs_gamedir, filename );

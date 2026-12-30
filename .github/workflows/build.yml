@@ -449,16 +449,13 @@ jobs:
             exit 1
           fi
 
-  release:
+  # the zips of the release, from what the jobs above built; no secret here
+  release-package:
     if: github.event_name == 'workflow_dispatch' && inputs.version != ''
     needs: [release-check, windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, ubuntu-arm64, macos-x86]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    env:
-      TAG: v${{ inputs.version }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
+      contents: read
 
     steps:
       - name: Download Artifacts
@@ -472,8 +469,29 @@ jobs:
           7z a -r oDFe-other.zip          linux-arm64/ linux-x86/ windows-mingw-x86/ windows-msvc-x86/ windows-msvc-x86_64/ windows-msvc-arm64/ macos-x86_64/
           # linux-aarch64/ linux-armv7/
 
-      # the in-game updater (cl_update.c) installs a zip only with <zip>.sig: an Ed25519 signature of
-      # "<zip> <version> <sha512 of zip>" by the key whose public half is ODFE_UPDATE_KEY in odfe_version.h
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-zips
+          path: oDFe-*.zip
+          if-no-files-found: error
+
+  # the in-game updater (cl_update.c) installs a zip only with <zip>.sig: an Ed25519 signature of
+  # "<zip> <version> <sha512 of zip>" by the key whose public half is ODFE_UPDATE_KEY in odfe_version.h.
+  # Only this job sees the private key, and it only signs. Keep ODFE_RELEASE_KEY as a secret of the environment
+  # "release" (Settings, Environments), with required reviewers, so that no run signs before someone approves it.
+  release-sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    needs: release-package
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-zips
+
       - name: Sign archives
         env:
           ODFE_RELEASE_KEY: ${{ secrets.ODFE_RELEASE_KEY }}
@@ -492,11 +510,41 @@ jobs:
           done
           rm -f sig.msg sig.bin
 
-      # made as a draft, which the updater does not see, and published once every file is on it
-      # (also when an earlier run stopped with the release still a draft)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-sigs
+          path: oDFe-*.zip.sig
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    needs: [release-package, release-sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: v${{ inputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-zips
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-sigs
+
+      # made as a draft, which the updater does not see, and published once every file is on it (also when an
+      # earlier run stopped with the release still a draft); a published release is never replaced
       - name: Publish release
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::$TAG is published already: a release is never replaced, raise the version"
+              exit 1
+            fi
             gh release upload "$TAG" oDFe-*.zip oDFe-*.zip.sig --clobber
           else
             gh release create "$TAG" oDFe-*.zip oDFe-*.zip.sig --draft --target "$GITHUB_SHA" \

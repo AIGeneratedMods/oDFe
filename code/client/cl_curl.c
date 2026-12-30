@@ -404,8 +404,10 @@ void CL_cURL_PerformDownload( void )
 	}
 	CL_cURL_CloseDownload();
 	if ( msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK ) {
-		FS_SV_Rename( clc.downloadTempName, clc.downloadName );
-		clc.downloadRestart = qtrue;
+		if ( CL_DownloadAllowed( clc.downloadTempName ) ) {
+			FS_SV_Rename( clc.downloadTempName, clc.downloadName );
+			clc.downloadRestart = qtrue;
+		}
 	}
 	else {
 		long code;
@@ -1227,6 +1229,12 @@ qboolean Com_DL_Perform( download_t *dl )
 	if ( msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK )
 	{
 		qboolean autoDownload = dl->mapAutoDownload;
+
+		if ( !CL_DownloadAllowed( dl->TempName ) ) {
+			dl->TempName[0] = '\0';	// removed already
+			Com_DL_Cleanup( dl );
+			return qfalse;
+		}
 
 		Com_sprintf( name, sizeof( name ), "%s%c%s.pk3", dl->gameDir, PATH_SEP, dl->Name );
 

@@ -770,11 +770,12 @@ int FS_Home_FOpenFileRead( const char *filename, fileHandle_t *file );
 qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName );
 // returns qtrue if a file is in the PAK file, otherwise qfalse
 
-qboolean FS_GamePakWith( const char *qpath, char *pakPath, int size );
-// the OS path of the first pk3 of the current game folder itself that holds qpath
+#define FS_META_DIR ".meta"
+// in a game folder: the release description of the mod (cl_update.c); below the home path: staged updates.
+// Only the updater writes there: the file functions refuse any path with a part of this name
 
-#define FS_UPDATE_LIST "mod_update.pending"
-// in a game folder: the files of a mod update (cl_update.c) waiting as <path>.update, a path a line, put in place at the next start
+qboolean FS_DownloadHasCode( const char *ospath, char *what, int size );
+// a downloaded pk3 with a VM, a native library or a config at its top; what gets its name
 
 qboolean FS_UpdatePathOK( const char *path );
 // a path (with '/') that stays below the folder it is taken from, of names a file can have everywhere
@@ -1156,6 +1157,7 @@ CLIENT / SERVER SYSTEMS
 // client interface
 //
 void CL_Init( void );
+void CL_Update_ApplyStaged( const char *basePath, const char *homePath );
 qboolean CL_Disconnect( qboolean showMainMenu );
 void CL_ResetOldGame( void );
 void CL_Shutdown( const char *finalmsg, qboolean quit );

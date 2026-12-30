@@ -360,6 +360,12 @@ void CL_SystemInfoChanged( qboolean onlyGame ) {
 	s = Info_ValueForKey( systemInfo, "sv_pure" );
 	cl_connectedToPureServer = atoi( s );
 
+	// a pure server runs its own game code here: only when allowed (not a local one, it runs what is here)
+	if ( cl_connectedToPureServer && !com_sv_running->integer && !cl_allowServerCode->integer ) {
+		Com_Error( ERR_DROP, "This server is pure (sv_pure 1): it would run its own game code on your computer.\n"
+			"Set cl_allowServerCode 1 to allow that." );
+	}
+
 	// parse/update fs_game in first place
 	s = Info_ValueForKey( systemInfo, "fs_game" );
 
@@ -759,7 +765,9 @@ static void CL_ParseDownload( msg_t *msg ) {
 			clc.download = FS_INVALID_HANDLE;
 
 			// rename the file
-			FS_SV_Rename( clc.downloadTempName, clc.downloadName );
+			if ( CL_DownloadAllowed( clc.downloadTempName ) ) {
+				FS_SV_Rename( clc.downloadTempName, clc.downloadName );
+			}
 		}
 
 		// send intentions now
