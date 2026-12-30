@@ -1233,6 +1233,10 @@ qboolean Com_DL_Perform( download_t *dl )
 		if ( !CL_DownloadAllowed( dl->TempName ) ) {
 			dl->TempName[0] = '\0';	// removed already
 			Com_DL_Cleanup( dl );
+			// the map the connection waits for will not come: leave, as a failed download does
+			if ( autoDownload && cls.state == CA_CONNECTED && !clc.demoplaying ) {
+				Com_Error( ERR_DROP, "The map download was removed: it holds game code or commands. Set cl_allowServerCode 1 to allow that." );
+			}
 			return qfalse;
 		}
 

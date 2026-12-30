@@ -362,7 +362,7 @@ void CL_SystemInfoChanged( qboolean onlyGame ) {
 
 	// a pure server runs its own game code here: only when allowed (not a local one, it runs what is here)
 	if ( cl_connectedToPureServer && !com_sv_running->integer && !cl_allowServerCode->integer ) {
-		Com_Error( ERR_DROP, "This server is pure (sv_pure 1): it would run its own game code on your computer.\n"
+		Com_Error( ERR_DROP, "This server is pure (sv_pure 1): it would run its own game code on your computer. "
 			"Set cl_allowServerCode 1 to allow that." );
 	}
 

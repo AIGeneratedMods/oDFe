@@ -15,7 +15,7 @@ Go to [Releases](../../releases) section to download latest binaries for your pl
 * optimized Vulkan renderer
 * raw mouse input support, enabled automatically instead of DirectInput(**\in_mouse 1**) if available
 * the system's own cursor for a mod's menus that ask for it, no frame of delay, the desktop's speed; over the console it stays, no larger than **\con_cursorSize** (40 pixels)
-* in-game updates of the engine and of the running mod from signed GitHub releases, for a mod's menu to drive: **\odfe_checkupdate**, **\odfe_update**, **\mod_checkupdate**, **\mod_update**, **\odfe_restart**; a mod's key and repository come from the loose file .meta/release.txt in its folder, which game code cannot write (see docs/mod-updates.md)
+* in-game updates of the engine and of the running mod from signed GitHub releases, for a mod's menu to drive: **\odfe_checkupdate**, **\odfe_update**, **\mod_checkupdate**, **\mod_update**, **\odfe_restart**; a mod's key and repository come from the loose file .meta/release.txt in its folder, which game code cannot write
 * **\cl_allowServerCode** (0 by default) - pure servers, which run their own game code, are refused, and downloads holding code or configs are removed; 1 allows both
 * **\in_minimize** - hotkey for minimize/restore main window (win32-only, direct replacement for Q3Minimizer)
 * **\video-pipe** - to use external ffmpeg binary as an encoder for better quality and smaller output files
